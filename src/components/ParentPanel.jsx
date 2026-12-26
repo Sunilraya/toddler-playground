@@ -33,6 +33,33 @@ const RANGE_OPTIONS = {
   },
 }
 
+const TYPING_LETTER_POOLS = [
+  { id: 'all', label: 'All A–Z' },
+  { id: 'abc', label: 'ABC Order' },
+  { id: 'easy', label: 'Easy Keys' },
+]
+
+const TRAIN_SEQUENCES = [
+  { id: 'mixed', label: 'Words + ABC' },
+  { id: 'words', label: '3–4 Letter Words' },
+  { id: 'abc', label: 'ABC Chunks' },
+  { id: 'random', label: 'Random A–Z' },
+]
+
+const BUNNY_SEQUENCES = [
+  { id: 'random', label: 'Random A–Z' },
+  { id: 'easy', label: 'Easy Keys' },
+  { id: 'abc', label: 'ABC Order' },
+]
+
+const SEQUENCE_LENGTHS = [3, 4, 5]
+
+const KEYBOARD_HINT_OPTIONS = [
+  { id: 'off', label: 'Off' },
+  { id: 'auto5s', label: 'Auto after 5s' },
+  { id: 'always', label: 'Always On' },
+]
+
 const THEME_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'fruits', label: 'Fruits' },
@@ -344,6 +371,101 @@ export default function ParentPanel({
                     >
                       Dotted Slots: {gameSettings.showHints ? 'ON' : 'OFF'}
                     </button>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Typing Game Settings */}
+          {(controls.includes('typingLetterPool') ||
+            controls.includes('trainSequence') ||
+            controls.includes('bunnySequence') ||
+            controls.includes('trainLength') ||
+            controls.includes('keyboardHint')) && (
+            <div className="parent-grid-2">
+              {controls.includes('typingLetterPool') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Letter Pool</h3>
+                  <div className="parent-pill-row">
+                    {TYPING_LETTER_POOLS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`parent-pill-btn ${
+                          gameSettings.letterPool === opt.id ? 'active' : ''
+                        }`}
+                        onClick={() => onUpdateGameSetting(targetGameId, 'letterPool', opt.id)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(controls.includes('trainSequence') || controls.includes('bunnySequence')) && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Letter Sequence</h3>
+                  <div className="parent-pill-row">
+                    {(controls.includes('trainSequence') ? TRAIN_SEQUENCES : BUNNY_SEQUENCES).map(
+                      (opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`parent-pill-btn ${
+                            gameSettings.sequenceMode === opt.id ? 'active' : ''
+                          }`}
+                          onClick={() =>
+                            onUpdateGameSetting(targetGameId, 'sequenceMode', opt.id)
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {controls.includes('trainLength') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Letters Per Round</h3>
+                  <div className="parent-pill-row">
+                    {SEQUENCE_LENGTHS.map((len) => (
+                      <button
+                        key={len}
+                        type="button"
+                        className={`parent-pill-btn ${
+                          gameSettings.length === len ? 'active' : ''
+                        }`}
+                        onClick={() => onUpdateGameSetting(targetGameId, 'length', len)}
+                      >
+                        {len} Keys
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {controls.includes('keyboardHint') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">QWERTY Key Helper Map</h3>
+                  <div className="parent-pill-row">
+                    {KEYBOARD_HINT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`parent-pill-btn ${
+                          gameSettings.keyboardHint === opt.id ? 'active' : ''
+                        }`}
+                        onClick={() =>
+                          onUpdateGameSetting(targetGameId, 'keyboardHint', opt.id)
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </section>
               )}

@@ -11,6 +11,7 @@ export const SVG_BUDDY_CATALOG = [
   { key: 'plum', label: 'Plum', category: 'fruits' },
   // Animals
   { key: 'bear', label: 'Bear', category: 'animals' },
+  { key: 'bunny', label: 'Bunny', category: 'animals' },
   { key: 'cat', label: 'Cat', category: 'animals' },
   { key: 'cow', label: 'Cow', category: 'animals' },
   { key: 'dog', label: 'Dog', category: 'animals' },
@@ -233,6 +234,19 @@ function renderIllustration(name) {
           <ellipse cx="60" cy="74" rx="18" ry="14" fill="#E6CCB2" />
           <ellipse cx="60" cy="68" rx="7" ry="5" fill="#4A2C1D" />
           <CuteFace cx={60} cy={60} spread={15} />
+        </g>
+      )
+
+    case 'bunny':
+      return (
+        <g>
+          <ellipse cx="43" cy="30" rx="10" ry="26" transform="rotate(-10 43 30)" fill="#FFF" stroke="#E2E8F0" strokeWidth="2.5" />
+          <ellipse cx="77" cy="30" rx="10" ry="26" transform="rotate(10 77 30)" fill="#FFF" stroke="#E2E8F0" strokeWidth="2.5" />
+          <ellipse cx="43" cy="31" rx="5.5" ry="18" transform="rotate(-10 43 31)" fill="#FFCAD4" />
+          <ellipse cx="77" cy="31" rx="5.5" ry="18" transform="rotate(10 77 31)" fill="#FFCAD4" />
+          <ellipse cx="60" cy="72" rx="34" ry="30" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="2.5" />
+          <polygon points="56,72 64,72 60,77" fill="#FF8FAB" />
+          <CuteFace cx={60} cy={65} spread={13} />
         </g>
       )
 

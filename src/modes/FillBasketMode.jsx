@@ -211,30 +211,31 @@ export default function FillBasketMode({
       </div>
 
       <div className="basket-supply-tray" aria-label={`Available ${pluralizeBuddy(round.buddyKey, 2)}`}>
-        {round.supply.map((item, idx) => {
-          const isHinted = hintItemId === item.id && !item.picked
-          return (
-            <button
-              key={item.id}
-              ref={(el) => {
-                supplyRefs.current[item.id] = el
-              }}
-              type="button"
-              disabled={item.picked || isRoundDone}
-              className={`basket-supply-btn anim-pop-in ${item.picked ? 'picked' : ''} ${
-                isHinted ? 'hint-glow anim-pulse-cue' : ''
-              }`}
-              style={{ animationDelay: `${idx * 35}ms` }}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (isActive) handlePickItem(item, e.clientX, e.clientY)
-              }}
-              aria-label={`Pick ${pluralizeBuddy(round.buddyKey, 1)}`}
-            >
-              <SvgBuddy name={round.buddyKey} size="100%" />
-            </button>
-          )
-        })}
+        {round.supply
+          .filter((item) => !item.picked)
+          .map((item) => {
+            const isHinted = hintItemId === item.id
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  supplyRefs.current[item.id] = el
+                }}
+                type="button"
+                disabled={isRoundDone}
+                className={`basket-supply-btn anim-pop-in ${
+                  isHinted ? 'hint-glow anim-pulse-cue' : ''
+                }`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (isActive) handlePickItem(item, e.clientX, e.clientY)
+                }}
+                aria-label={`Pick ${pluralizeBuddy(round.buddyKey, 1)}`}
+              >
+                <SvgBuddy name={round.buddyKey} size="100%" />
+              </button>
+            )
+          })}
       </div>
     </div>
   )

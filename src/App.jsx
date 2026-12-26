@@ -20,6 +20,9 @@ import HowManyMode from './modes/HowManyMode.jsx'
 import TenFrameMode from './modes/TenFrameMode.jsx'
 import AlphabetMode from './modes/AlphabetMode.jsx'
 import WordBuilderMode from './modes/WordBuilderMode.jsx'
+import SurpriseRocketMode from './modes/SurpriseRocketMode.jsx'
+import AlphaTrainMode from './modes/AlphaTrainMode.jsx'
+import BunnyHopMode from './modes/BunnyHopMode.jsx'
 
 function getGameBadgeLabel(gameId, gameSettings) {
   switch (gameId) {
@@ -41,6 +44,12 @@ function getGameBadgeLabel(gameId, gameSettings) {
       return '🧩 Big & Baby Match'
     case 'word-builder':
       return '✨ Word Builder'
+    case 'surprise-type':
+      return '🚀 Surprise & Rocket'
+    case 'alpha-train':
+      return '🚂 Alphabet Train'
+    case 'bunny-hop':
+      return '🐰 Bunny Hop'
     default:
       return '🎈 Playground'
   }
@@ -274,6 +283,41 @@ export default function App() {
             <WordBuilderMode
               customWords={customWords}
               themeFilter={activeGameSettings.themeFilter}
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'surprise-type' && (
+            <SurpriseRocketMode
+              letterPool={activeGameSettings.letterPool}
+              keyboardHint={activeGameSettings.keyboardHint}
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'alpha-train' && (
+            <AlphaTrainMode
+              sequenceMode={activeGameSettings.sequenceMode}
+              length={activeGameSettings.length}
+              keyboardHint={activeGameSettings.keyboardHint}
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'bunny-hop' && (
+            <BunnyHopMode
+              sequenceMode={activeGameSettings.sequenceMode}
+              length={activeGameSettings.length}
+              keyboardHint={activeGameSettings.keyboardHint}
               phonicsEnabled={activeGameSettings.phonicsEnabled}
               audio={audio}
               particleRef={particleRef}

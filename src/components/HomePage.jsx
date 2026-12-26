@@ -31,8 +31,40 @@ function summarizeGameSettings(game, gameSettings, customWordsCount) {
   if (game.controls.includes('customWords')) {
     pills.push(`${39 + customWordsCount} Words`)
   }
-  pills.push(gameSettings.voiceEnabled ? 'Voice ON' : 'Voice Muted')
-  return pills
+  if (game.controls.includes('typingLetterPool')) {
+    pills.push(
+      gameSettings.letterPool === 'easy'
+        ? 'Easy Keys'
+        : gameSettings.letterPool === 'abc'
+          ? 'ABC Order'
+          : 'A–Z'
+    )
+  }
+  if (game.controls.includes('trainSequence')) {
+    pills.push(
+      gameSettings.sequenceMode === 'words'
+        ? 'Words'
+        : gameSettings.sequenceMode === 'abc'
+          ? 'ABC'
+          : gameSettings.sequenceMode === 'random'
+            ? 'Random'
+            : 'Words + ABC'
+    )
+  }
+  if (game.controls.includes('bunnySequence')) {
+    pills.push(
+      gameSettings.sequenceMode === 'easy'
+        ? 'Easy Keys'
+        : gameSettings.sequenceMode === 'abc'
+          ? 'ABC'
+          : 'Random A–Z'
+    )
+  }
+  if (game.controls.includes('trainLength')) {
+    pills.push(`${gameSettings.length} Keys`)
+  }
+  pills.push(gameSettings.voiceEnabled ? 'Voice ON' : 'Muted')
+  return pills.slice(0, 3)
 }
 
 export default function HomePage({
@@ -50,12 +82,12 @@ export default function HomePage({
       <header className="home-header">
         <div className="home-brand">
           <div className="home-brand-icon anim-float" style={{ '--float-duration': '3.5s' }}>
-            <SvgBuddy name="star" size={56} />
+            <SvgBuddy name="star" size="78%" />
           </div>
           <div>
             <h1 className="home-title">Toddler Learning Playground</h1>
             <p className="home-subtitle">
-              Choose a game to play in fullscreen — each game keeps its own settings!
+              Pick a game for fullscreen play — each keeps its own settings!
             </p>
           </div>
         </div>
@@ -98,7 +130,7 @@ export default function HomePage({
                       draggable={false}
                     />
                   ) : (
-                    <SvgBuddy name={game.buddyKey} size={84} />
+                    <SvgBuddy name={game.buddyKey} size="100%" />
                   )}
                 </div>
                 <span className="home-card-badge">{game.badge}</span>
