@@ -1,0 +1,553 @@
+import { useState, useRef, useEffect, useCallback } from 'react'
+import SvgBuddy, { SVG_BUDDY_CATALOG } from './SvgBuddy.jsx'
+
+const HOLD_DURATION_MS = 3000
+const RING_RADIUS = 25
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+const GAME_MODES = [
+  { id: 'counting', label: '1–50 Counting' },
+  { id: 'abc-explore', label: 'ABC Explore' },
+  { id: 'abc-match', label: 'ABC Match' },
+  { id: 'word-builder', label: 'Word Builder' },
+]
+
+const COUNT_CEILINGS = [10, 20, 30, 50]
+
+const THEME_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'fruits', label: 'Fruits' },
+  { id: 'animals', label: 'Animals' },
+  { id: 'vehicles', label: 'Vehicles' },
+  { id: 'birds', label: 'Birds' },
+]
+
+const SLEEPY_OPTIONS = [
+  { value: 0, label: 'Off' },
+  { value: 10, label: '10 min' },
+  { value: 15, label: '15 min' },
+  { value: 20, label: '20 min' },
+  { value: 30, label: '30 min' },
+]
+
+const COLOR_SWATCHES = [
+  '#FF6B6B',
+  '#FF9F1C',
+  '#FFD166',
+  '#06D6A0',
+  '#4CC9F0',
+  '#118AB2',
+  '#9B5DE5',
+  '#F15BB5',
+]
+
+const QUICK_EMOJIS = ['🚂', '🦖', '🍓', '🧸', '🦋', '🪁', '🍪', '🚲', '🐢', '🐝', '🚀', '🌸']
+
+function formatRemaining(seconds) {
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+export function ParentCornerButton({ onUnlock }) {
+  const [holdProgress, setHoldProgress] = useState(0)
+  const [isHolding, setIsHolding] = useState(false)
+  const holdStartRef = useRef(0)
+  const rafRef = useRef(null)
+
+  const cancelHold = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    setIsHolding(false)
+    setHoldProgress(0)
+  }, [])
+
+  useEffect(() => cancelHold, [cancelHold])
+
+  const stepHold = useCallback(() => {
+    const elapsed = performance.now() - holdStartRef.current
+    const ratio = Math.min(1, elapsed / HOLD_DURATION_MS)
+    setHoldProgress(ratio)
+
+    if (ratio >= 1) {
+      cancelHold()
+      onUnlock()
+    } else {
+      rafRef.current = requestAnimationFrame(stepHold)
+    }
+  }, [cancelHold, onUnlock])
+
+  const startHold = useCallback(
+    (e) => {
+      e.stopPropagation()
+      if (e.button !== undefined && e.button !== 0) return
+      cancelHold()
+      setIsHolding(true)
+      holdStartRef.current = performance.now()
+      rafRef.current = requestAnimationFrame(stepHold)
+    },
+    [cancelHold, stepHold]
+  )
+
+  const dashOffset = RING_CIRCUMFERENCE * (1 - holdProgress)
+
+  return (
+    <button
+      type="button"
+      className={`parent-corner-btn ${isHolding ? 'holding' : ''}`}
+      onPointerDown={startHold}
+      onPointerUp={(e) => {
+        e.stopPropagation()
+        cancelHold()
+      }}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      onClick={(e) => e.stopPropagation()}
+      title="Hold for 3 seconds (or press Ctrl+Shift+P) to open Parent Corner"
+      aria-label="Hold 3 seconds to open Parent Corner"
+    >
+      <svg className="parent-corner-ring" viewBox="0 0 58 58" aria-hidden="true">
+        <circle
+          cx="29"
+          cy="29"
+          r={RING_RADIUS}
+          fill="none"
+          stroke="rgba(36, 48, 94, 0.14)"
+          strokeWidth="4"
+        />
+        {holdProgress > 0 && (
+          <circle
+            cx="29"
+            cy="29"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="#06D6A0"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeDasharray={RING_CIRCUMFERENCE}
+            strokeDashoffset={dashOffset}
+          />
+        )}
+      </svg>
+      <span className="parent-corner-icon" aria-hidden="true">
+        🔒
+      </span>
+    </button>
+  )
+}
+
+export default function ParentPanel({
+  settings,
+  onUpdateSetting,
+  customWords,
+  allExistingWords,
+  onAddCustomWord,
+  onDeleteCustomWord,
+  onResetCustomWords,
+  onResetAllDefaults,
+  sleepyState,
+  onTestSleepyMoon,
+  onWakeFromSleepyMoon,
+  isFullscreen,
+  onExitFullscreen,
+  onClose,
+}) {
+  const [wordText, setWordText] = useState('')
+  const [iconType, setIconType] = useState('svg')
+  const [iconValue, setIconValue] = useState('star')
+  const [customEmoji, setCustomEmoji] = useState('🚂')
+  const [wordColor, setWordColor] = useState(COLOR_SWATCHES[0])
+  const [wordCategory, setWordCategory] = useState('all')
+  const [formError, setFormError] = useState('')
+  const [confirmResetAll, setConfirmResetAll] = useState(false)
+
+  const handleWordSubmit = (e) => {
+    e.preventDefault()
+    const cleaned = wordText.trim().toUpperCase()
+    if (!/^[A-Z]{3,4}$/.test(cleaned)) {
+      setFormError('Please enter 3 or 4 letters (A–Z only).')
+      return
+    }
+    if (allExistingWords.some((w) => w.word === cleaned)) {
+      setFormError(`"${cleaned}" is already in the word list!`)
+      return
+    }
+
+    const chosenEmoji = customEmoji.trim() || '🌟'
+    onAddCustomWord({
+      id: `custom-${Date.now()}`,
+      word: cleaned,
+      category: wordCategory,
+      iconType,
+      iconValue: iconType === 'emoji' ? chosenEmoji : iconValue,
+      color: wordColor,
+    })
+
+    setWordText('')
+    setFormError('')
+  }
+
+  return (
+    <div
+      className="parent-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Parent Corner Settings"
+    >
+      <div className="parent-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="parent-panel-header">
+          <h2 className="parent-panel-title">
+            <span aria-hidden="true">🛡️</span> Parent Corner
+          </h2>
+          <button
+            type="button"
+            className="parent-close-btn"
+            onClick={onClose}
+            aria-label="Close Parent Corner"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="parent-panel-body">
+          {/* Game Mode */}
+          <section className="parent-section">
+            <h3 className="parent-section-title">Game Mode</h3>
+            <div className="parent-pill-row">
+              {GAME_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`parent-pill-btn ${settings.mode === m.id ? 'active' : ''}`}
+                  onClick={() => onUpdateSetting('mode', m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Counting Ceiling & Theme Filter */}
+          <div className="parent-grid-2">
+            <section className="parent-section">
+              <h3 className="parent-section-title">Counting Ceiling</h3>
+              <div className="parent-pill-row">
+                {COUNT_CEILINGS.map((ceiling) => (
+                  <button
+                    key={ceiling}
+                    type="button"
+                    className={`parent-pill-btn ${settings.countMax === ceiling ? 'active' : ''}`}
+                    onClick={() => onUpdateSetting('countMax', ceiling)}
+                  >
+                    1–{ceiling}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="parent-section">
+              <h3 className="parent-section-title">Theme Filter</h3>
+              <div className="parent-pill-row">
+                {THEME_FILTERS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`parent-pill-btn ${settings.themeFilter === t.id ? 'active' : ''}`}
+                    onClick={() => onUpdateSetting('themeFilter', t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          {/* Audio Controls */}
+          <section className="parent-section">
+            <h3 className="parent-section-title">Audio & Speech</h3>
+            <div className="parent-pill-row">
+              <button
+                type="button"
+                className={`parent-pill-btn ${settings.voiceEnabled ? 'on' : ''}`}
+                onClick={() => onUpdateSetting('voiceEnabled', !settings.voiceEnabled)}
+              >
+                Voice: {settings.voiceEnabled ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
+                className={`parent-pill-btn ${settings.phonicsEnabled ? 'on' : ''}`}
+                onClick={() => onUpdateSetting('phonicsEnabled', !settings.phonicsEnabled)}
+              >
+                Phonics: {settings.phonicsEnabled ? 'Letter + Phonics' : 'Letter Name Only'}
+              </button>
+
+              <button
+                type="button"
+                className={`parent-pill-btn ${settings.sfxEnabled ? 'on' : ''}`}
+                onClick={() => onUpdateSetting('sfxEnabled', !settings.sfxEnabled)}
+              >
+                SFX: {settings.sfxEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </section>
+
+          {/* Sleepy Moon Timer */}
+          <section className="parent-section">
+            <h3 className="parent-section-title">
+              Sleepy Moon Wind-Down
+              {settings.sleepyTimerMinutes > 0 && !sleepyState.isSleepy && (
+                <span style={{ marginLeft: 10, color: '#05A87D', textTransform: 'none' }}>
+                  ({formatRemaining(sleepyState.remainingSeconds)} left)
+                </span>
+              )}
+            </h3>
+            <div className="parent-pill-row">
+              {SLEEPY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`parent-pill-btn ${
+                    settings.sleepyTimerMinutes === opt.value ? 'active' : ''
+                  }`}
+                  onClick={() => onUpdateSetting('sleepyTimerMinutes', opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                className="parent-pill-btn sleepy"
+                onClick={() => {
+                  onTestSleepyMoon()
+                  onClose()
+                }}
+              >
+                🌙 Test Sleepy Moon Now
+              </button>
+
+              {sleepyState.isSleepy && (
+                <button
+                  type="button"
+                  className="parent-pill-btn on"
+                  onClick={() => {
+                    onWakeFromSleepyMoon()
+                    onClose()
+                  }}
+                >
+                  ☀️ Wake Up
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Custom Word Manager */}
+          <section className="parent-section">
+            <h3 className="parent-section-title">
+              Custom Word Manager (3–4 Letters)
+            </h3>
+
+            <form className="parent-word-form" onSubmit={handleWordSubmit}>
+              <div className="parent-input-row">
+                <input
+                  type="text"
+                  maxLength={12}
+                  placeholder="WORD"
+                  className="parent-text-input word-input"
+                  value={wordText}
+                  onChange={(e) => {
+                    const onlyAz = e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase()
+                    setWordText(onlyAz)
+                    if (formError) setFormError('')
+                  }}
+                  aria-label="Custom 3 to 4 letter word"
+                />
+
+                <select
+                  className="parent-select"
+                  value={wordCategory}
+                  onChange={(e) => setWordCategory(e.target.value)}
+                  aria-label="Custom word category"
+                >
+                  <option value="all">All Themes</option>
+                  <option value="fruits">Fruits</option>
+                  <option value="animals">Animals</option>
+                  <option value="vehicles">Vehicles</option>
+                  <option value="birds">Birds</option>
+                  <option value="daily">Daily Life</option>
+                </select>
+
+                <button type="submit" className="parent-primary-btn">
+                  + Add Word
+                </button>
+              </div>
+
+              {formError && <p className="parent-error-msg">{formError}</p>}
+
+              <div className="parent-input-row">
+                <button
+                  type="button"
+                  className={`parent-pill-btn ${iconType === 'svg' ? 'active' : ''}`}
+                  onClick={() => setIconType('svg')}
+                >
+                  Built-in SVG
+                </button>
+                <button
+                  type="button"
+                  className={`parent-pill-btn ${iconType === 'emoji' ? 'active' : ''}`}
+                  onClick={() => setIconType('emoji')}
+                >
+                  Emoji
+                </button>
+
+                <div className="parent-swatches" aria-label="Card color">
+                  {COLOR_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`parent-swatch ${wordColor === hex ? 'active' : ''}`}
+                      style={{ background: hex }}
+                      onClick={() => setWordColor(hex)}
+                      aria-label={`Color ${hex}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {iconType === 'svg' ? (
+                <div className="parent-icon-grid" aria-label="Choose SVG illustration">
+                  {SVG_BUDDY_CATALOG.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={`parent-icon-choice ${iconValue === item.key ? 'active' : ''}`}
+                      onClick={() => setIconValue(item.key)}
+                      title={item.label}
+                    >
+                      <SvgBuddy name={item.key} size={30} />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="parent-input-row">
+                  <input
+                    type="text"
+                    maxLength={4}
+                    className="parent-text-input"
+                    style={{ width: 78, textAlign: 'center', fontSize: '1.35rem' }}
+                    value={customEmoji}
+                    onChange={(e) => setCustomEmoji(e.target.value)}
+                    aria-label="Custom emoji"
+                  />
+                  {QUICK_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      className={`parent-icon-choice ${customEmoji === em ? 'active' : ''}`}
+                      onClick={() => setCustomEmoji(em)}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </form>
+
+            {customWords.length > 0 && (
+              <>
+                <div className="parent-custom-list">
+                  {customWords.map((cw) => (
+                    <div
+                      key={cw.id}
+                      className="parent-word-chip"
+                      style={{ borderColor: cw.color }}
+                    >
+                      <SvgBuddy
+                        name={cw.iconType === 'svg' ? cw.iconValue : 'star'}
+                        emoji={cw.iconType === 'emoji' ? cw.iconValue : ''}
+                        size={26}
+                      />
+                      <span>{cw.word}</span>
+                      <button
+                        type="button"
+                        className="parent-word-delete"
+                        onClick={() => onDeleteCustomWord(cw.id)}
+                        aria-label={`Delete ${cw.word}`}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="parent-pill-btn danger"
+                    onClick={onResetCustomWords}
+                  >
+                    Clear Custom Words
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Footer Utilities */}
+          <div className="parent-footer-actions">
+            {confirmResetAll ? (
+              <div className="parent-pill-row">
+                <button
+                  type="button"
+                  className="parent-pill-btn danger"
+                  onClick={() => {
+                    onResetAllDefaults()
+                    setConfirmResetAll(false)
+                  }}
+                >
+                  Confirm Reset Everything
+                </button>
+                <button
+                  type="button"
+                  className="parent-pill-btn"
+                  onClick={() => setConfirmResetAll(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="parent-pill-btn danger"
+                onClick={() => setConfirmResetAll(true)}
+              >
+                Reset to Defaults
+              </button>
+            )}
+
+            <div className="parent-pill-row">
+              {isFullscreen && (
+                <button
+                  type="button"
+                  className="parent-pill-btn"
+                  onClick={() => {
+                    onExitFullscreen()
+                    onClose()
+                  }}
+                >
+                  Exit Fullscreen
+                </button>
+              )}
+              <button type="button" className="parent-primary-btn" onClick={onClose}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
