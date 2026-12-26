@@ -216,7 +216,7 @@ function MatchAlphabet({ phonicsEnabled, audio, particleRef, isActive }) {
       if (upperChar === currentRound.target.upper) {
         isMatchedRef.current = true
         setIsMatched(true)
-        audio.playFanfare()
+        audio.playAchievementMusic()
 
         if (phonicsEnabled) {
           audio.speak(
@@ -238,7 +238,7 @@ function MatchAlphabet({ phonicsEnabled, audio, particleRef, isActive }) {
           setWiggleLetter(null)
           speakTargetPrompt(next.target)
           roundTimerRef.current = null
-        }, 1900)
+        }, 2700)
       } else {
         // Gentle wiggle, calm voice, zero failure state
         audio.playGentleWiggle()

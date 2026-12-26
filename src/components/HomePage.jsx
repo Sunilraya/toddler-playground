@@ -1,0 +1,132 @@
+import SvgBuddy from './SvgBuddy.jsx'
+
+function summarizeGameSettings(game, gameSettings, customWordsCount) {
+  const pills = []
+  if (game.controls.includes('countMax')) {
+    pills.push(`1–${gameSettings.countMax}`)
+  }
+  if (game.controls.includes('themeFilter')) {
+    const label =
+      gameSettings.themeFilter === 'all'
+        ? 'All Themes'
+        : gameSettings.themeFilter[0].toUpperCase() + gameSettings.themeFilter.slice(1)
+    pills.push(label)
+  }
+  if (game.controls.includes('phonics')) {
+    pills.push(gameSettings.phonicsEnabled ? 'Phonics ON' : 'Letters Only')
+  }
+  if (game.controls.includes('customWords')) {
+    pills.push(`${39 + customWordsCount} Words`)
+  }
+  pills.push(gameSettings.voiceEnabled ? 'Voice ON' : 'Voice Muted')
+  return pills
+}
+
+export default function HomePage({
+  games,
+  gameSettingsMap,
+  customWordsCount,
+  sleepyTimerMinutes,
+  sleepyRemainingSeconds,
+  onPlayGame,
+  onOpenGameSettings,
+  onOpenSleepySettings,
+}) {
+  return (
+    <div className="home-page">
+      <header className="home-header">
+        <div className="home-brand">
+          <div className="home-brand-icon anim-float" style={{ '--float-duration': '3.5s' }}>
+            <SvgBuddy name="star" size={56} />
+          </div>
+          <div>
+            <h1 className="home-title">Toddler Learning Playground</h1>
+            <p className="home-subtitle">
+              Choose a game to play in fullscreen — each game keeps its own settings!
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="home-sleepy-btn"
+          onClick={onOpenSleepySettings}
+        >
+          <span aria-hidden="true">🌙</span>
+          <span>
+            {sleepyTimerMinutes > 0
+              ? `Sleepy Moon: ${Math.ceil(sleepyRemainingSeconds / 60)}m`
+              : 'Sleepy Moon: Off'}
+          </span>
+        </button>
+      </header>
+
+      <section className="home-games-grid" aria-label="Available Learning Games">
+        {games.map((game) => {
+          const settings = gameSettingsMap[game.id] || game.defaultSettings
+          const summaryPills = summarizeGameSettings(game, settings, customWordsCount)
+
+          return (
+            <article
+              key={game.id}
+              className="home-game-card"
+              style={{
+                '--game-accent': game.accentColor,
+                '--game-bg': game.cardBg,
+              }}
+            >
+              <div className="home-card-top">
+                <div className="home-card-visual">
+                  {game.photoPreview ? (
+                    <img
+                      src={game.photoPreview}
+                      alt={game.title}
+                      className="home-card-photo"
+                      draggable={false}
+                    />
+                  ) : (
+                    <SvgBuddy name={game.buddyKey} size={84} />
+                  )}
+                </div>
+                <span className="home-card-badge">{game.badge}</span>
+              </div>
+
+              <div className="home-card-body">
+                <h2 className="home-card-title">{game.title}</h2>
+                <p className="home-card-desc">{game.description}</p>
+
+                <div className="home-card-pills">
+                  {summaryPills.map((pill) => (
+                    <span key={pill} className="home-setting-pill">
+                      {pill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="home-card-actions">
+                <button
+                  type="button"
+                  className="home-play-btn"
+                  onClick={() => onPlayGame(game.id)}
+                >
+                  <span>Play</span>
+                  <span aria-hidden="true">▶</span>
+                </button>
+                <button
+                  type="button"
+                  className="home-settings-btn"
+                  onClick={() => onOpenGameSettings(game.id)}
+                  aria-label={`Settings for ${game.title}`}
+                >
+                  <span aria-hidden="true">⚙️</span>
+                  <span>Settings</span>
+                </button>
+              </div>
+            </article>
+          )
+        })}
+      </section>
+    </div>
+  )
+}

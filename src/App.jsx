@@ -3,7 +3,13 @@ import { useLocalStorage } from './hooks/useLocalStorage.js'
 import { useFullscreenLock } from './hooks/useFullscreenLock.js'
 import { useAudioEngine } from './hooks/useAudioEngine.js'
 import { useSleepyMoon } from './hooks/useSleepyMoon.js'
+import {
+  GAMES_REGISTRY,
+  GAMES_MAP,
+  buildInitialGameSettings,
+} from './data/gamesRegistry.js'
 import { DEFAULT_WORDS } from './data/defaultWords.js'
+import HomePage from './components/HomePage.jsx'
 import ParticleCanvas from './components/ParticleCanvas.jsx'
 import StartOverlay from './components/StartOverlay.jsx'
 import ParentPanel, { ParentCornerButton } from './components/ParentPanel.jsx'
@@ -12,24 +18,14 @@ import CountingMode from './modes/CountingMode.jsx'
 import AlphabetMode from './modes/AlphabetMode.jsx'
 import WordBuilderMode from './modes/WordBuilderMode.jsx'
 
-const DEFAULT_SETTINGS = {
-  mode: 'counting',
-  countMax: 10,
-  themeFilter: 'all',
-  voiceEnabled: true,
-  phonicsEnabled: true,
-  sfxEnabled: true,
-  sleepyTimerMinutes: 0,
-}
-
-function getModeLabel(settings) {
-  switch (settings.mode) {
+function getGameBadgeLabel(gameId, gameSettings) {
+  switch (gameId) {
     case 'counting':
-      return `🔢 Counting 1–${settings.countMax}`
+      return `🔢 Counting 1–${gameSettings.countMax}`
     case 'abc-explore':
       return '🔤 ABC Explore'
     case 'abc-match':
-      return '🧩 ABC Match'
+      return '🧩 Big & Baby Match'
     case 'word-builder':
       return '✨ Word Builder'
     default:
@@ -38,51 +34,112 @@ function getModeLabel(settings) {
 }
 
 export default function App() {
-  const [storedSettings, setStoredSettings] = useLocalStorage(
-    'toddler-playground-settings-v1',
-    DEFAULT_SETTINGS
+  const [storedGameSettings, setStoredGameSettings] = useLocalStorage(
+    'toddler-playground-game-settings-v2',
+    buildInitialGameSettings
+  )
+  const [sleepyTimerMinutes, setSleepyTimerMinutes] = useLocalStorage(
+    'toddler-playground-sleepy-timer-v1',
+    0
   )
   const [customWords, setCustomWords] = useLocalStorage(
     'toddler-playground-custom-words-v1',
     []
   )
-  const [isParentOpen, setIsParentOpen] = useState(false)
 
-  const settings = useMemo(
-    () => ({ ...DEFAULT_SETTINGS, ...storedSettings }),
-    [storedSettings]
-  )
+  const [activeGameId, setActiveGameId] = useState(null)
+  const [settingsModal, setSettingsModal] = useState(null) // { gameId: string | null }
 
   const particleRef = useRef(null)
 
+  // Merge each game's saved settings with registry defaults so future games inherit cleanly
+  const gameSettingsMap = useMemo(() => {
+    const merged = {}
+    for (const game of GAMES_REGISTRY) {
+      merged[game.id] = {
+        ...game.defaultSettings,
+        ...(storedGameSettings?.[game.id] || {}),
+      }
+    }
+    return merged
+  }, [storedGameSettings])
+
+  const activeGameMeta = activeGameId ? GAMES_MAP[activeGameId] : null
+  const activeGameSettings = activeGameId
+    ? gameSettingsMap[activeGameId]
+    : { voiceEnabled: true, sfxEnabled: true }
+
   const audio = useAudioEngine({
-    voiceEnabled: settings.voiceEnabled,
-    sfxEnabled: settings.sfxEnabled,
+    voiceEnabled: activeGameSettings.voiceEnabled,
+    sfxEnabled: activeGameSettings.sfxEnabled,
   })
 
-  const toggleParentPanel = useCallback(() => {
-    setIsParentOpen((prev) => !prev)
-  }, [])
+  const toggleParentShortcut = useCallback(() => {
+    setSettingsModal((prev) => (prev ? null : { gameId: activeGameId }))
+  }, [activeGameId])
 
-  const { hasStarted, isPaused, isFullscreen, enterPlayground, exitFullscreen } =
+  const { hasStarted, isPaused, isFullscreen, enterPlayground, exitFullscreen, resetSession } =
     useFullscreenLock({
       onResumeAudio: audio.resumeAudio,
-      onToggleParentPanel: toggleParentPanel,
+      onToggleParentPanel: toggleParentShortcut,
     })
 
-  const isActivePlay = hasStarted && !isPaused && !isParentOpen
+  const isInGame = Boolean(activeGameId)
+  const isParentOpen = Boolean(settingsModal)
+  const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen
+
   const sleepy = useSleepyMoon({
-    timerMinutes: settings.sleepyTimerMinutes,
-    isActivePlay,
+    timerMinutes: sleepyTimerMinutes,
+    isActivePlay: (isActivePlay || !isInGame) && !isParentOpen,
   })
 
   const isModeActive = isActivePlay && !sleepy.isSleepy
 
-  const handleUpdateSetting = useCallback(
-    (key, value) => {
-      setStoredSettings((prev) => ({ ...DEFAULT_SETTINGS, ...prev, [key]: value }))
+  const handlePlayGame = useCallback(
+    async (gameId) => {
+      setActiveGameId(gameId)
+      setSettingsModal(null)
+      await enterPlayground()
     },
-    [setStoredSettings]
+    [enterPlayground]
+  )
+
+  const handleGoHome = useCallback(async () => {
+    audio.stopSpeech()
+    audio.stopAchievementMusic()
+    setSettingsModal(null)
+    setActiveGameId(null)
+    resetSession()
+    await exitFullscreen()
+  }, [audio, exitFullscreen, resetSession])
+
+  const handleUpdateGameSetting = useCallback(
+    (gameId, key, value) => {
+      setStoredGameSettings((prev) => {
+        const defaults = GAMES_MAP[gameId]?.defaultSettings || {}
+        return {
+          ...prev,
+          [gameId]: {
+            ...defaults,
+            ...(prev?.[gameId] || {}),
+            [key]: value,
+          },
+        }
+      })
+    },
+    [setStoredGameSettings]
+  )
+
+  const handleResetGameSettings = useCallback(
+    (gameId) => {
+      const defaults = GAMES_MAP[gameId]?.defaultSettings
+      if (!defaults) return
+      setStoredGameSettings((prev) => ({
+        ...prev,
+        [gameId]: { ...defaults },
+      }))
+    },
+    [setStoredGameSettings]
   )
 
   const handleAddCustomWord = useCallback(
@@ -103,71 +160,85 @@ export default function App() {
     setCustomWords([])
   }, [setCustomWords])
 
-  const handleResetAllDefaults = useCallback(() => {
-    setStoredSettings(DEFAULT_SETTINGS)
-    setCustomWords([])
-    sleepy.wakeUp()
-  }, [setStoredSettings, setCustomWords, sleepy])
-
   const allExistingWords = useMemo(
     () => [...DEFAULT_WORDS, ...customWords],
     [customWords]
   )
 
+  const modalGameId = settingsModal?.gameId ?? null
+  const modalGameSettings = modalGameId ? gameSettingsMap[modalGameId] : null
+
   return (
     <div className="app-shell">
-      {hasStarted && !isPaused && !sleepy.isSleepy && (
+      {!isInGame && !sleepy.isSleepy && (
+        <HomePage
+          games={GAMES_REGISTRY}
+          gameSettingsMap={gameSettingsMap}
+          customWordsCount={customWords.length}
+          sleepyTimerMinutes={sleepyTimerMinutes}
+          sleepyRemainingSeconds={sleepy.remainingSeconds}
+          onPlayGame={handlePlayGame}
+          onOpenGameSettings={(gameId) => setSettingsModal({ gameId })}
+          onOpenSleepySettings={() => setSettingsModal({ gameId: null })}
+        />
+      )}
+
+      {isInGame && hasStarted && !isPaused && !sleepy.isSleepy && (
         <div className="mode-pill" aria-hidden="true">
-          <span>{getModeLabel(settings)}</span>
+          <span>{getGameBadgeLabel(activeGameId, activeGameSettings)}</span>
         </div>
       )}
 
-      {hasStarted && !isPaused && (
-        <ParentCornerButton onUnlock={() => setIsParentOpen(true)} />
+      {(isInGame && hasStarted && !isPaused) || sleepy.isSleepy ? (
+        <ParentCornerButton
+          onUnlock={() => setSettingsModal({ gameId: activeGameId })}
+        />
+      ) : null}
+
+      {isInGame && (
+        <main className="playground-stage">
+          {activeGameId === 'counting' && (
+            <CountingMode
+              countMax={activeGameSettings.countMax}
+              themeFilter={activeGameSettings.themeFilter}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'abc-explore' && (
+            <AlphabetMode
+              subMode="explore"
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'abc-match' && (
+            <AlphabetMode
+              subMode="match"
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'word-builder' && (
+            <WordBuilderMode
+              customWords={customWords}
+              themeFilter={activeGameSettings.themeFilter}
+              phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+        </main>
       )}
-
-      <main className="playground-stage">
-        {settings.mode === 'counting' && (
-          <CountingMode
-            countMax={settings.countMax}
-            themeFilter={settings.themeFilter}
-            audio={audio}
-            particleRef={particleRef}
-            isActive={isModeActive}
-          />
-        )}
-
-        {settings.mode === 'abc-explore' && (
-          <AlphabetMode
-            subMode="explore"
-            phonicsEnabled={settings.phonicsEnabled}
-            audio={audio}
-            particleRef={particleRef}
-            isActive={isModeActive}
-          />
-        )}
-
-        {settings.mode === 'abc-match' && (
-          <AlphabetMode
-            subMode="match"
-            phonicsEnabled={settings.phonicsEnabled}
-            audio={audio}
-            particleRef={particleRef}
-            isActive={isModeActive}
-          />
-        )}
-
-        {settings.mode === 'word-builder' && (
-          <WordBuilderMode
-            customWords={customWords}
-            themeFilter={settings.themeFilter}
-            phonicsEnabled={settings.phonicsEnabled}
-            audio={audio}
-            particleRef={particleRef}
-            isActive={isModeActive}
-          />
-        )}
-      </main>
 
       {sleepy.isSleepy && (
         <SleepyMoon
@@ -179,26 +250,40 @@ export default function App() {
 
       <ParticleCanvas ref={particleRef} />
 
-      {(!hasStarted || isPaused) && (
-        <StartOverlay isPaused={isPaused} onStart={enterPlayground} />
+      {isInGame && (!hasStarted || isPaused) && (
+        <StartOverlay
+          isPaused={isPaused}
+          gameTitle={activeGameMeta?.title}
+          buddyKey={activeGameMeta?.buddyKey}
+          onStart={enterPlayground}
+          onGoHome={handleGoHome}
+        />
       )}
 
       {isParentOpen && (
         <ParentPanel
-          settings={settings}
-          onUpdateSetting={handleUpdateSetting}
+          targetGameId={modalGameId}
+          gameSettings={modalGameSettings}
+          onUpdateGameSetting={handleUpdateGameSetting}
+          onResetGameSettings={handleResetGameSettings}
           customWords={customWords}
           allExistingWords={allExistingWords}
           onAddCustomWord={handleAddCustomWord}
           onDeleteCustomWord={handleDeleteCustomWord}
           onResetCustomWords={handleResetCustomWords}
-          onResetAllDefaults={handleResetAllDefaults}
+          sleepyTimerMinutes={sleepyTimerMinutes}
+          onUpdateSleepyTimer={setSleepyTimerMinutes}
           sleepyState={sleepy}
-          onTestSleepyMoon={sleepy.triggerSleepyNow}
+          onTestSleepyMoon={() => {
+            audio.resumeAudio()
+            sleepy.triggerSleepyNow()
+          }}
           onWakeFromSleepyMoon={sleepy.wakeUp}
+          isInGame={isInGame}
+          onGoHome={handleGoHome}
           isFullscreen={isFullscreen}
           onExitFullscreen={exitFullscreen}
-          onClose={() => setIsParentOpen(false)}
+          onClose={() => setSettingsModal(null)}
         />
       )}
     </div>

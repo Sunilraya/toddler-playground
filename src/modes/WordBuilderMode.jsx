@@ -55,6 +55,38 @@ function getElementCenter(el) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 
+function toSpokenWord(upperWord) {
+  return upperWord[0] + upperWord.slice(1).toLowerCase()
+}
+
+function WordVisual({ wordObj }) {
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [wordObj.id, wordObj.iconValue])
+
+  if (wordObj.iconType === 'photo' && wordObj.iconValue && !imgFailed) {
+    return (
+      <img
+        src={wordObj.iconValue}
+        alt={wordObj.word}
+        className="word-real-photo"
+        draggable={false}
+        onError={() => setImgFailed(true)}
+      />
+    )
+  }
+
+  return (
+    <SvgBuddy
+      name={wordObj.iconType === 'svg' ? wordObj.iconValue : wordObj.fallbackSvg || 'star'}
+      emoji={wordObj.iconType === 'emoji' ? wordObj.iconValue : ''}
+      size={150}
+    />
+  )
+}
+
 export default function WordBuilderMode({
   customWords = [],
   themeFilter = 'all',
@@ -181,10 +213,9 @@ export default function WordBuilderMode({
 
         if (nextFilled >= wordObj.word.length) {
           setIsCelebrating(true)
-          audio.playFanfare()
+          audio.playAchievementMusic()
           const spelled = wordObj.word.split('').join(', ')
-          const spokenWord =
-            wordObj.word[0] + wordObj.word.slice(1).toLowerCase()
+          const spokenWord = toSpokenWord(wordObj.word)
           audio.speak(`${spelled}... ${spokenWord}!`)
 
           const cardCenter = getElementCenter(cardRef.current)
@@ -195,7 +226,7 @@ export default function WordBuilderMode({
           advanceTimerRef.current = setTimeout(() => {
             advanceToNextWord(wordObj.id)
             advanceTimerRef.current = null
-          }, 2400)
+          }, 2900)
         } else {
           speakLetterCue(tile.char)
         }
@@ -240,7 +271,6 @@ export default function WordBuilderMode({
         if (keyUpper === expectedChar && matchingTile) {
           processTileAttempt(matchingTile)
         } else {
-          // Typed a non-matching key: gentle wiggle on an unused tile or soft sparkle + speak key
           const fallbackTile = curTiles.find((t) => !t.used && t.char === keyUpper)
           if (fallbackTile) {
             processTileAttempt(fallbackTile)
@@ -288,8 +318,7 @@ export default function WordBuilderMode({
         onClick={(e) => {
           e.stopPropagation()
           if (!isActive) return
-          const wordText = currentWord.word[0] + currentWord.word.slice(1).toLowerCase()
-          audio.speak(wordText)
+          audio.speak(toSpokenWord(currentWord.word))
           particleRef.current?.twinkle(e.clientX, e.clientY, 10)
         }}
         role="button"
@@ -297,17 +326,9 @@ export default function WordBuilderMode({
         aria-label={`Word picture: ${currentWord.word}`}
       >
         <div className={!isCelebrating ? 'anim-float' : ''}>
-          <SvgBuddy
-            name={currentWord.iconType === 'svg' ? currentWord.iconValue : 'star'}
-            emoji={currentWord.iconType === 'emoji' ? currentWord.iconValue : ''}
-            size={128}
-          />
+          <WordVisual wordObj={currentWord} />
         </div>
-        <div className="word-completed-caption">
-          {isCelebrating
-            ? currentWord.word
-            : currentWord.word[0] + currentWord.word.slice(1).toLowerCase()}
-        </div>
+        <div className="word-completed-caption">{currentWord.word}</div>
       </div>
 
       <div className="word-slots-row" aria-label="Word letter slots">

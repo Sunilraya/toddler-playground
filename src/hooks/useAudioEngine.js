@@ -14,7 +14,29 @@ const PENTATONIC_FREQS = [
   1760.0, // A6
 ]
 
-// Gentle lullaby melody (Twinkle / classic cradle rhythm in Hz, null = short rest)
+// Upbeat ~2.5-second celebratory achievement melody (C major)
+const ACHIEVEMENT_MELODY = [
+  { freq: 523.25, start: 0.0, dur: 0.16, gain: 0.13, type: 'triangle' }, // C5
+  { freq: 659.25, start: 0.14, dur: 0.16, gain: 0.13, type: 'triangle' }, // E5
+  { freq: 783.99, start: 0.28, dur: 0.18, gain: 0.14, type: 'triangle' }, // G5
+  { freq: 1046.5, start: 0.44, dur: 0.24, gain: 0.15, type: 'sine' }, // C6
+  { freq: 783.99, start: 0.68, dur: 0.16, gain: 0.12, type: 'triangle' }, // G5
+  { freq: 880.0, start: 0.84, dur: 0.16, gain: 0.13, type: 'triangle' }, // A5
+  { freq: 987.77, start: 1.0, dur: 0.16, gain: 0.13, type: 'triangle' }, // B5
+  { freq: 1046.5, start: 1.18, dur: 0.22, gain: 0.15, type: 'sine' }, // C6
+  { freq: 783.99, start: 1.42, dur: 0.15, gain: 0.12, type: 'triangle' }, // G5
+  { freq: 880.0, start: 1.56, dur: 0.15, gain: 0.13, type: 'triangle' }, // A5
+  { freq: 987.77, start: 1.7, dur: 0.15, gain: 0.13, type: 'triangle' }, // B5
+  // Grand finale chord + sparkle tail ringing to ~2.6s
+  { freq: 1046.5, start: 1.86, dur: 0.72, gain: 0.16, type: 'sine' }, // C6
+  { freq: 523.25, start: 1.86, dur: 0.72, gain: 0.08, type: 'triangle' }, // C5 harmony
+  { freq: 659.25, start: 1.86, dur: 0.72, gain: 0.08, type: 'triangle' }, // E5 harmony
+  { freq: 783.99, start: 1.86, dur: 0.72, gain: 0.08, type: 'triangle' }, // G5 harmony
+  { freq: 1318.51, start: 2.04, dur: 0.48, gain: 0.07, type: 'sine' }, // E6 sparkle
+  { freq: 1567.98, start: 2.18, dur: 0.46, gain: 0.06, type: 'sine' }, // G6 sparkle
+]
+
+// Gentle lullaby melody (Twinkle / classic cradle rhythm in Hz)
 const LULLABY_NOTES = [
   { freq: 392.0, dur: 0.65 }, // G4
   { freq: 392.0, dur: 0.65 }, // G4
@@ -48,7 +70,7 @@ function pickBestEnglishVoice(voices) {
 
 /**
  * Self-contained voice + Web Audio synthesized SFX engine
- * with mash-safe speech debouncing.
+ * with mash-safe speech debouncing and 2.5s achievement music.
  */
 export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
   const ctxRef = useRef(null)
@@ -57,6 +79,7 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
   const speechTimerRef = useRef(null)
   const lastSfxTimeRef = useRef(0)
   const lullabyTimersRef = useRef([])
+  const activeCelebrationNodesRef = useRef([])
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return
@@ -118,7 +141,6 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       if (speechTimerRef.current) {
         clearTimeout(speechTimerRef.current)
       }
-      // Cancel queued/stale speech immediately on new input
       window.speechSynthesis.cancel()
 
       speechTimerRef.current = setTimeout(() => {
@@ -142,7 +164,7 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
   )
 
   const playNote = useCallback(
-    (freq, { startOffset = 0, duration = 0.2, gainPeak = 0.16, type = 'sine' } = {}) => {
+    (freq, { startOffset = 0, duration = 0.2, gainPeak = 0.16, type = 'sine', trackCelebration = false } = {}) => {
       if (!sfxEnabled) return
       const ctx = getContext()
       if (!ctx) return
@@ -166,9 +188,27 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
 
       osc.start(now)
       osc.stop(now + duration + 0.03)
+
+      if (trackCelebration) {
+        activeCelebrationNodesRef.current.push(osc)
+        osc.onended = () => {
+          activeCelebrationNodesRef.current = activeCelebrationNodesRef.current.filter((n) => n !== osc)
+        }
+      }
     },
     [sfxEnabled, getContext]
   )
+
+  const stopAchievementMusic = useCallback(() => {
+    activeCelebrationNodesRef.current.forEach((osc) => {
+      try {
+        osc.stop()
+      } catch {
+        // Already stopped
+      }
+    })
+    activeCelebrationNodesRef.current = []
+  }, [])
 
   const playPop = useCallback(
     (stepIndex = 1) => {
@@ -185,18 +225,35 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
     [sfxEnabled, playNote]
   )
 
+  // Quick 0.8s fanfare for intermediate counting milestones (5, 15, 25...)
   const playFanfare = useCallback(() => {
     if (!sfxEnabled) return
-    const chord = [523.25, 659.25, 783.99, 1046.5] // C5, E5, G5, C6
+    const chord = [523.25, 659.25, 783.99, 1046.5]
     chord.forEach((freq, i) => {
       playNote(freq, {
         startOffset: i * 0.09,
         duration: i === chord.length - 1 ? 0.55 : 0.26,
-        gainPeak: 0.16,
+        gainPeak: 0.15,
         type: 'triangle',
       })
     })
   }, [sfxEnabled, playNote])
+
+  // Full ~2.6-second celebratory achievement music after every completed achievement
+  const playAchievementMusic = useCallback(() => {
+    stopAchievementMusic()
+    if (!sfxEnabled) return
+
+    ACHIEVEMENT_MELODY.forEach((n) => {
+      playNote(n.freq, {
+        startOffset: n.start,
+        duration: n.dur,
+        gainPeak: n.gain,
+        type: n.type,
+        trackCelebration: true,
+      })
+    })
+  }, [sfxEnabled, playNote, stopAchievementMusic])
 
   const playGentleWiggle = useCallback(() => {
     if (!sfxEnabled) return
@@ -242,6 +299,7 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
 
   const playLullaby = useCallback(() => {
     stopLullaby()
+    stopAchievementMusic()
     if (!sfxEnabled) return
 
     let offsetMs = 250
@@ -256,16 +314,17 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       lullabyTimersRef.current.push(timerId)
       offsetMs += note.dur * 820
     })
-  }, [sfxEnabled, playNote, stopLullaby])
+  }, [sfxEnabled, playNote, stopLullaby, stopAchievementMusic])
 
   useEffect(() => {
     return () => {
       stopLullaby()
+      stopAchievementMusic()
       if (ctxRef.current && ctxRef.current.state !== 'closed') {
         ctxRef.current.close().catch(() => {})
       }
     }
-  }, [stopLullaby])
+  }, [stopLullaby, stopAchievementMusic])
 
   return useMemo(
     () => ({
@@ -274,6 +333,8 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       stopSpeech,
       playPop,
       playFanfare,
+      playAchievementMusic,
+      stopAchievementMusic,
       playGentleWiggle,
       playTwinkleChime,
       playLullaby,
@@ -285,6 +346,8 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       stopSpeech,
       playPop,
       playFanfare,
+      playAchievementMusic,
+      stopAchievementMusic,
       playGentleWiggle,
       playTwinkleChime,
       playLullaby,

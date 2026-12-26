@@ -80,7 +80,7 @@ export default function CountingMode({
       if (nextCount >= countMax) {
         isRoundDoneRef.current = true
         setIsRoundDone(true)
-        audio.playFanfare()
+        audio.playAchievementMusic()
         audio.speak(`Hooray! ${nextCount}! You did it!`)
 
         const w = window.innerWidth
@@ -95,9 +95,13 @@ export default function CountingMode({
           setItems([])
           setIsRoundDone(false)
           resetTimerRef.current = null
-        }, 2500)
+        }, 2900)
       } else if (nextCount % 5 === 0) {
-        audio.playFanfare()
+        if (nextCount % 10 === 0) {
+          audio.playAchievementMusic()
+        } else {
+          audio.playFanfare()
+        }
         const cheer = nextCount % 10 === 0 ? 'Yay' : 'Woohoo'
         audio.speak(`${cheer}! ${nextCount}!`)
         particleRef.current?.burst(px, py, 36)

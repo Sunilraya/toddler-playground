@@ -87,6 +87,12 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
     }
   }, [])
 
+  const resetSession = useCallback(() => {
+    wasFullscreenRef.current = false
+    setHasStarted(false)
+    setIsPaused(false)
+  }, [])
+
   useEffect(() => {
     const handleFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement)
@@ -163,5 +169,6 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
     isFullscreen,
     enterPlayground,
     exitFullscreen,
+    resetSession,
   }
 }
