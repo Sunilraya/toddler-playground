@@ -7,7 +7,31 @@ const HOLD_DURATION_MS = 3000
 const RING_RADIUS = 25
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-const COUNT_CEILINGS = [10, 20, 30, 50]
+const RANGE_OPTIONS = {
+  countRange5_20: {
+    title: 'Number Range',
+    options: [
+      { value: 5, label: '1–5' },
+      { value: 10, label: '1–10' },
+      { value: 20, label: '1–20' },
+    ],
+  },
+  countRange5_10: {
+    title: 'Number Range',
+    options: [
+      { value: 5, label: '1–5' },
+      { value: 10, label: '1–10' },
+    ],
+  },
+  frameSize: {
+    title: 'Tray Size',
+    options: [
+      { value: 5, label: '5-Frame (1–5)' },
+      { value: 10, label: '10-Frame (1–10)' },
+      { value: 20, label: 'Two 10-Frames (1–20)' },
+    ],
+  },
+}
 
 const THEME_FILTERS = [
   { id: 'all', label: 'All' },
@@ -185,6 +209,10 @@ export default function ParentPanel({
 }) {
   const gameMeta = targetGameId ? GAMES_MAP[targetGameId] : null
   const controls = gameMeta?.controls || []
+  const rangeControlKey = ['countRange5_20', 'countRange5_10', 'frameSize'].find((k) =>
+    controls.includes(k)
+  )
+  const rangeConfig = rangeControlKey ? RANGE_OPTIONS[rangeControlKey] : null
 
   const [wordText, setWordText] = useState('')
   const [iconType, setIconType] = useState('photo')
@@ -261,22 +289,22 @@ export default function ParentPanel({
 
         <div className="parent-panel-body">
           {/* Game-Specific Settings */}
-          {(controls.includes('countMax') || controls.includes('themeFilter')) && (
+          {(rangeConfig || controls.includes('themeFilter') || controls.includes('showHints')) && (
             <div className="parent-grid-2">
-              {controls.includes('countMax') && (
+              {rangeConfig && (
                 <section className="parent-section">
-                  <h3 className="parent-section-title">Counting Ceiling</h3>
+                  <h3 className="parent-section-title">{rangeConfig.title}</h3>
                   <div className="parent-pill-row">
-                    {COUNT_CEILINGS.map((ceiling) => (
+                    {rangeConfig.options.map((opt) => (
                       <button
-                        key={ceiling}
+                        key={opt.value}
                         type="button"
                         className={`parent-pill-btn ${
-                          gameSettings.countMax === ceiling ? 'active' : ''
+                          gameSettings.countMax === opt.value ? 'active' : ''
                         }`}
-                        onClick={() => onUpdateGameSetting(targetGameId, 'countMax', ceiling)}
+                        onClick={() => onUpdateGameSetting(targetGameId, 'countMax', opt.value)}
                       >
-                        1–{ceiling}
+                        {opt.label}
                       </button>
                     ))}
                   </div>
@@ -299,6 +327,23 @@ export default function ParentPanel({
                         {t.label}
                       </button>
                     ))}
+                  </div>
+                </section>
+              )}
+
+              {controls.includes('showHints') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Basket Slot Hints</h3>
+                  <div className="parent-pill-row">
+                    <button
+                      type="button"
+                      className={`parent-pill-btn ${gameSettings.showHints ? 'on' : ''}`}
+                      onClick={() =>
+                        onUpdateGameSetting(targetGameId, 'showHints', !gameSettings.showHints)
+                      }
+                    >
+                      Dotted Slots: {gameSettings.showHints ? 'ON' : 'OFF'}
+                    </button>
                   </div>
                 </section>
               )}

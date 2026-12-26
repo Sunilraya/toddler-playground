@@ -2,8 +2,21 @@ import SvgBuddy from './SvgBuddy.jsx'
 
 function summarizeGameSettings(game, gameSettings, customWordsCount) {
   const pills = []
-  if (game.controls.includes('countMax')) {
+  if (
+    game.controls.includes('countRange5_20') ||
+    game.controls.includes('countRange5_10')
+  ) {
     pills.push(`1–${gameSettings.countMax}`)
+  }
+  if (game.controls.includes('frameSize')) {
+    pills.push(
+      gameSettings.countMax === 20
+        ? 'Two 10-Frames'
+        : `${gameSettings.countMax}-Frame`
+    )
+  }
+  if (game.controls.includes('showHints')) {
+    pills.push(gameSettings.showHints ? 'Hints ON' : 'Hints OFF')
   }
   if (game.controls.includes('themeFilter')) {
     const label =

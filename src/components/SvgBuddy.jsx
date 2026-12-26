@@ -61,6 +61,24 @@ export const SVG_BUDDY_CATALOG = [
 
 const COUNTING_CATEGORIES = new Set(['fruits', 'animals', 'vehicles', 'birds'])
 
+const CATALOG_MAP = Object.fromEntries(SVG_BUDDY_CATALOG.map((b) => [b.key, b]))
+
+const IRREGULAR_PLURALS = {
+  fish: 'fish',
+  bus: 'buses',
+}
+
+export function getBuddyLabel(key) {
+  return (CATALOG_MAP[key]?.label || key || 'buddy').toLowerCase()
+}
+
+export function pluralizeBuddy(key, count = 2) {
+  const singular = getBuddyLabel(key)
+  if (count === 1) return singular
+  if (IRREGULAR_PLURALS[key]) return IRREGULAR_PLURALS[key]
+  return `${singular}s`
+}
+
 export function getBuddiesByTheme(themeFilter = 'all') {
   if (themeFilter === 'all') {
     return SVG_BUDDY_CATALOG.filter((b) => COUNTING_CATEGORIES.has(b.category)).map((b) => b.key)
@@ -806,7 +824,10 @@ export default function SvgBuddy({ name = 'star', emoji = '', size = 80, classNa
           justifyContent: 'center',
           width: size,
           height: size,
-          fontSize: Math.round(size * 0.74),
+          fontSize:
+            typeof size === 'number'
+              ? Math.round(size * 0.74)
+              : 'clamp(4.5rem, 15vh, 8.5rem)',
           lineHeight: 1,
         }}
         aria-hidden="true"

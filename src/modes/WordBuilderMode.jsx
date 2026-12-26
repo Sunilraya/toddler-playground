@@ -79,11 +79,13 @@ function WordVisual({ wordObj }) {
   }
 
   return (
-    <SvgBuddy
-      name={wordObj.iconType === 'svg' ? wordObj.iconValue : wordObj.fallbackSvg || 'star'}
-      emoji={wordObj.iconType === 'emoji' ? wordObj.iconValue : ''}
-      size={150}
-    />
+    <div className="word-fallback-art">
+      <SvgBuddy
+        name={wordObj.iconType === 'svg' ? wordObj.iconValue : wordObj.fallbackSvg || 'star'}
+        emoji={wordObj.iconType === 'emoji' ? wordObj.iconValue : ''}
+        size="100%"
+      />
+    </div>
   )
 }
 

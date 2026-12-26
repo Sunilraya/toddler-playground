@@ -14,14 +14,27 @@ import ParticleCanvas from './components/ParticleCanvas.jsx'
 import StartOverlay from './components/StartOverlay.jsx'
 import ParentPanel, { ParentCornerButton } from './components/ParentPanel.jsx'
 import SleepyMoon from './components/SleepyMoon.jsx'
-import CountingMode from './modes/CountingMode.jsx'
+import TapCountMode from './modes/TapCountMode.jsx'
+import FillBasketMode from './modes/FillBasketMode.jsx'
+import HowManyMode from './modes/HowManyMode.jsx'
+import TenFrameMode from './modes/TenFrameMode.jsx'
 import AlphabetMode from './modes/AlphabetMode.jsx'
 import WordBuilderMode from './modes/WordBuilderMode.jsx'
 
 function getGameBadgeLabel(gameId, gameSettings) {
   switch (gameId) {
-    case 'counting':
-      return `🔢 Counting 1–${gameSettings.countMax}`
+    case 'tap-count':
+      return `👆 Tap & Count 1–${gameSettings.countMax}`
+    case 'fill-basket':
+      return `🧺 Feed Bear 1–${gameSettings.countMax}`
+    case 'how-many':
+      return `🔢 How Many? 1–${gameSettings.countMax}`
+    case 'ten-frame':
+      return `🔟 ${
+        gameSettings.countMax === 20
+          ? 'Two 10-Frames'
+          : `${gameSettings.countMax}-Frame Tray`
+      }`
     case 'abc-explore':
       return '🔤 ABC Explore'
     case 'abc-match':
@@ -48,11 +61,10 @@ export default function App() {
   )
 
   const [activeGameId, setActiveGameId] = useState(null)
-  const [settingsModal, setSettingsModal] = useState(null) // { gameId: string | null }
+  const [settingsModal, setSettingsModal] = useState(null)
 
   const particleRef = useRef(null)
 
-  // Merge each game's saved settings with registry defaults so future games inherit cleanly
   const gameSettingsMap = useMemo(() => {
     const merged = {}
     for (const game of GAMES_REGISTRY) {
@@ -197,8 +209,39 @@ export default function App() {
 
       {isInGame && (
         <main className="playground-stage">
-          {activeGameId === 'counting' && (
-            <CountingMode
+          {activeGameId === 'tap-count' && (
+            <TapCountMode
+              countMax={activeGameSettings.countMax}
+              themeFilter={activeGameSettings.themeFilter}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'fill-basket' && (
+            <FillBasketMode
+              countMax={activeGameSettings.countMax}
+              themeFilter={activeGameSettings.themeFilter}
+              showHints={activeGameSettings.showHints}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'how-many' && (
+            <HowManyMode
+              countMax={activeGameSettings.countMax}
+              themeFilter={activeGameSettings.themeFilter}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'ten-frame' && (
+            <TenFrameMode
               countMax={activeGameSettings.countMax}
               themeFilter={activeGameSettings.themeFilter}
               audio={audio}

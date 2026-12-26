@@ -113,8 +113,8 @@ function ExploreAlphabet({ phonicsEnabled, audio, particleRef, isActive }) {
         </div>
 
         <div className="abc-spotlight-buddy">
-          <div className="anim-float" style={{ '--float-duration': '2.8s' }}>
-            <SvgBuddy name={selected.svgKey} size={114} />
+          <div className="abc-spotlight-buddy-art anim-float" style={{ '--float-duration': '2.8s' }}>
+            <SvgBuddy name={selected.svgKey} size="100%" />
           </div>
           <div className="abc-word-label">
             <span className="abc-word-first" style={{ color: selected.color }}>
@@ -316,8 +316,8 @@ function MatchAlphabet({ phonicsEnabled, audio, particleRef, isActive }) {
         {isMatched && (
           <>
             <span className="abc-match-joined-baby anim-pop-in">{target.lower}</span>
-            <div className="anim-pop-in">
-              <SvgBuddy name={target.svgKey} size={110} />
+            <div className="abc-match-buddy-art anim-pop-in">
+              <SvgBuddy name={target.svgKey} size="100%" />
             </div>
           </>
         )}
