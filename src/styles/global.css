@@ -382,19 +382,19 @@ select:focus-visible {
 .home-games-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(10px, 1.3vw, 16px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(8px, 1vw, 14px);
   align-content: center;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .home-games-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 880px) {
   .home-games-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1676,6 +1676,173 @@ select:focus-visible {
   border-color: #ff9f1c;
   box-shadow: 0 12px 0 #e0a82e;
   padding: 16px;
+}
+
+/* World Sound & Picture Explorer */
+.explorer-stage {
+  width: 100%;
+  height: 100%;
+  max-width: 1440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 58px 16px 20px;
+  gap: clamp(10px, 1.6vh, 18px);
+}
+
+.explorer-cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  z-index: 10;
+}
+
+.explorer-cat-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--navy);
+  font-size: clamp(0.9rem, 1.35vw, 1.08rem);
+  font-weight: 900;
+  box-shadow: 0 4px 10px rgba(36, 48, 94, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.explorer-cat-btn:hover {
+  transform: translateY(-2px);
+  background: #ffffff;
+}
+
+.explorer-cat-btn.active {
+  background: var(--navy);
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(36, 48, 94, 0.22);
+}
+
+.explorer-hero-card {
+  position: relative;
+  border-radius: 44px;
+  padding: clamp(18px, 2.8vh, 34px) clamp(32px, 5.5vw, 72px);
+  background: #ffffff;
+  border: 8px solid var(--card-accent, var(--sunny));
+  box-shadow: 0 14px 0 rgba(36, 48, 94, 0.12), var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 1.5vh, 16px);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.explorer-hero-card:hover {
+  transform: scale(1.02);
+}
+
+.explorer-photo-frame {
+  width: clamp(200px, min(42vw, 38vh), 370px);
+  height: clamp(200px, min(42vw, 38vh), 370px);
+  border-radius: 30px;
+  overflow: hidden;
+  border: 4px solid #eef3fb;
+  background: #f8fbff;
+  box-shadow: 0 8px 22px rgba(36, 48, 94, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.explorer-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.explorer-name-label {
+  font-size: clamp(2.1rem, min(5.5vw, 5.2vh), 3.9rem);
+  font-weight: 900;
+  color: var(--navy);
+  letter-spacing: 0.06em;
+  line-height: 1.05;
+  text-align: center;
+}
+
+.explorer-counter-tag {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  background: #edf2fb;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 900;
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.explorer-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2vw, 24px);
+  padding-bottom: 6px;
+}
+
+.explorer-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: clamp(14px, 2vh, 20px) clamp(24px, 3vw, 38px);
+  border-radius: 26px;
+  font-size: clamp(1.35rem, 2.5vw, 1.95rem);
+  font-weight: 900;
+  color: #ffffff;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.explorer-action-btn:hover {
+  transform: translateY(-3px) scale(1.03);
+}
+
+.explorer-action-btn:active {
+  transform: translateY(4px);
+}
+
+.explorer-action-btn.sound-btn {
+  background: linear-gradient(180deg, #ffb347 0%, var(--tangerine) 100%);
+  box-shadow: 0 9px 0 var(--tangerine-dark), 0 12px 24px rgba(255, 159, 28, 0.28);
+}
+
+.explorer-action-btn.name-btn {
+  background: linear-gradient(180deg, #63d3f7 0%, var(--sky) 100%);
+  box-shadow: 0 9px 0 var(--sky-dark), 0 12px 24px rgba(76, 201, 240, 0.28);
+}
+
+.explorer-nav-btn {
+  width: clamp(68px, 8vw, 94px);
+  height: clamp(64px, 8.5vh, 84px);
+  border-radius: 24px;
+  background: #ffffff;
+  color: var(--navy);
+  font-size: clamp(1.6rem, 2.8vw, 2.3rem);
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 0 #d5dff2, var(--shadow-card);
+  transition: transform 0.12s ease;
+}
+
+.explorer-nav-btn:hover {
+  transform: translateY(-3px);
+}
+
+.explorer-nav-btn:active {
+  transform: translateY(4px);
 }
 
 /* Sleepy Moon Mode */

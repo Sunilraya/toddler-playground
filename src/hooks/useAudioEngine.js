@@ -80,6 +80,8 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
   const lastSfxTimeRef = useRef(0)
   const lullabyTimersRef = useRef([])
   const activeCelebrationNodesRef = useRef([])
+  const activeClipRef = useRef(null)
+  const clipTimerRef = useRef(null)
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return
@@ -292,6 +294,272 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
     playNote(freq, { duration: 0.45, gainPeak: 0.045, type: 'sine' })
   }, [sfxEnabled, playNote])
 
+  const stopSoundClip = useCallback(() => {
+    if (clipTimerRef.current) {
+      clearTimeout(clipTimerRef.current)
+      clipTimerRef.current = null
+    }
+    if (activeClipRef.current) {
+      try {
+        activeClipRef.current.pause()
+        activeClipRef.current.currentTime = 0
+      } catch {
+        // Ignore media stop errors
+      }
+      activeClipRef.current = null
+    }
+  }, [])
+
+  const playCategoryFallbackSound = useCallback(
+    (category = 'animals', itemId = '') => {
+      if (!sfxEnabled) return
+      const ctx = getContext()
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {})
+      }
+
+      if (category === 'fruits' || category === 'vegetables') {
+        // Crisp juicy bite/crunch burst + cheerful pop
+        if (ctx) {
+          const sampleCount = Math.floor(ctx.sampleRate * 0.14)
+          const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate)
+          const data = buffer.getChannelData(0)
+          for (let i = 0; i < sampleCount; i += 1) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.04))
+          }
+          const src = ctx.createBufferSource()
+          src.buffer = buffer
+          const filter = ctx.createBiquadFilter()
+          filter.type = 'bandpass'
+          filter.frequency.setValueAtTime(1800, ctx.currentTime)
+          filter.Q.setValueAtTime(1.5, ctx.currentTime)
+          const gain = ctx.createGain()
+          gain.gain.setValueAtTime(0.28, ctx.currentTime)
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14)
+          src.connect(filter)
+          filter.connect(gain)
+          gain.connect(ctx.destination)
+          src.start()
+        }
+        playNote(659.25, { startOffset: 0.14, duration: 0.16, gainPeak: 0.12, type: 'sine' })
+        return
+      }
+
+      // Specific unmistakable creature/vehicle sounds when no clip file exists
+      if ((itemId === 'fire_truck' || itemId === 'ambulance') && ctx) {
+        // Two-cycle friendly emergency siren sweep
+        const now = ctx.currentTime
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(520, now)
+        osc.frequency.linearRampToValueAtTime(840, now + 0.4)
+        osc.frequency.linearRampToValueAtTime(520, now + 0.8)
+        osc.frequency.linearRampToValueAtTime(840, now + 1.2)
+        osc.frequency.linearRampToValueAtTime(520, now + 1.55)
+        gain.gain.setValueAtTime(0.001, now)
+        gain.gain.linearRampToValueAtTime(0.11, now + 0.05)
+        gain.gain.setValueAtTime(0.11, now + 1.45)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(now)
+        osc.stop(now + 1.62)
+        return
+      }
+
+      if (itemId === 'bicycle' && ctx) {
+        ;[0, 0.16].forEach((offset) => {
+          playNote(1760, { startOffset: offset, duration: 0.25, gainPeak: 0.1, type: 'sine' })
+          playNote(2637, { startOffset: offset, duration: 0.22, gainPeak: 0.06, type: 'sine' })
+        })
+        return
+      }
+
+      if ((itemId === 'ship' || itemId === 'boat') && ctx) {
+        playNote(146.83, { startOffset: 0, duration: 0.95, gainPeak: 0.14, type: 'triangle' })
+        playNote(220.0, { startOffset: 0, duration: 0.95, gainPeak: 0.08, type: 'triangle' })
+        return
+      }
+
+      if (itemId === 'owl') {
+        playNote(493.88, { startOffset: 0, duration: 0.22, gainPeak: 0.14, type: 'sine' })
+        playNote(440.0, { startOffset: 0.34, duration: 0.45, gainPeak: 0.14, type: 'sine' })
+        return
+      }
+
+      if (itemId === 'duck' && ctx) {
+        ;[0, 0.28].forEach((offset) => {
+          const now = ctx.currentTime + offset
+          const osc = ctx.createOscillator()
+          const filter = ctx.createBiquadFilter()
+          const gain = ctx.createGain()
+          osc.type = 'sawtooth'
+          osc.frequency.setValueAtTime(340, now)
+          osc.frequency.exponentialRampToValueAtTime(240, now + 0.16)
+          filter.type = 'bandpass'
+          filter.frequency.setValueAtTime(950, now)
+          filter.Q.setValueAtTime(3.2, now)
+          gain.gain.setValueAtTime(0.001, now)
+          gain.gain.linearRampToValueAtTime(0.18, now + 0.02)
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+          osc.connect(filter)
+          filter.connect(gain)
+          gain.connect(ctx.destination)
+          osc.start(now)
+          osc.stop(now + 0.2)
+        })
+        return
+      }
+
+      if (itemId === 'snake' && ctx) {
+        const sampleCount = Math.floor(ctx.sampleRate * 0.7)
+        const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate)
+        const data = buffer.getChannelData(0)
+        for (let i = 0; i < sampleCount; i += 1) data[i] = Math.random() * 2 - 1
+        const src = ctx.createBufferSource()
+        src.buffer = buffer
+        const filter = ctx.createBiquadFilter()
+        filter.type = 'highpass'
+        filter.frequency.setValueAtTime(3600, ctx.currentTime)
+        const gain = ctx.createGain()
+        gain.gain.setValueAtTime(0.001, ctx.currentTime)
+        gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.08)
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.7)
+        src.connect(filter)
+        filter.connect(gain)
+        gain.connect(ctx.destination)
+        src.start()
+        return
+      }
+
+      if (category === 'birds') {
+        playNote(1318.5, { startOffset: 0, duration: 0.1, gainPeak: 0.13, type: 'sine' })
+        playNote(1661.2, { startOffset: 0.11, duration: 0.13, gainPeak: 0.13, type: 'sine' })
+        playNote(1396.9, { startOffset: 0.26, duration: 0.12, gainPeak: 0.11, type: 'sine' })
+        return
+      }
+
+      if (category === 'vehicles') {
+        // Warm low-passed dual-tone horn beep-beep
+        if (ctx) {
+          ;[0, 0.24].forEach((offset) => {
+            const now = ctx.currentTime + offset
+            const osc1 = ctx.createOscillator()
+            const osc2 = ctx.createOscillator()
+            const filter = ctx.createBiquadFilter()
+            const gain = ctx.createGain()
+            osc1.type = 'sawtooth'
+            osc2.type = 'sawtooth'
+            osc1.frequency.setValueAtTime(349.23, now)
+            osc2.frequency.setValueAtTime(440.0, now)
+            filter.type = 'lowpass'
+            filter.frequency.setValueAtTime(950, now)
+            gain.gain.setValueAtTime(0.001, now)
+            gain.gain.linearRampToValueAtTime(0.08, now + 0.02)
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+            osc1.connect(filter)
+            osc2.connect(filter)
+            filter.connect(gain)
+            gain.connect(ctx.destination)
+            osc1.start(now)
+            osc2.start(now)
+            osc1.stop(now + 0.2)
+            osc2.stop(now + 0.2)
+          })
+          return
+        }
+      }
+
+      // Ocean creatures -> playful water bubble bloops
+      if (['whale', 'dolphin', 'shark', 'octopus', 'crab', 'fish', 'turtle'].includes(itemId) && ctx) {
+        ;[0, 0.14, 0.28].forEach((offset, idx) => {
+          const now = ctx.currentTime + offset
+          const osc = ctx.createOscillator()
+          const gain = ctx.createGain()
+          osc.type = 'sine'
+          const base = 300 + idx * 110
+          osc.frequency.setValueAtTime(base, now)
+          osc.frequency.exponentialRampToValueAtTime(base * 2.1, now + 0.11)
+          gain.gain.setValueAtTime(0.001, now)
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.02)
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12)
+          osc.connect(gain)
+          gain.connect(ctx.destination)
+          osc.start(now)
+          osc.stop(now + 0.13)
+        })
+        return
+      }
+
+      // Friendly animal call chime
+      playNote(392.0, { startOffset: 0, duration: 0.18, gainPeak: 0.14, type: 'triangle' })
+      playNote(493.88, { startOffset: 0.15, duration: 0.24, gainPeak: 0.13, type: 'sine' })
+    },
+    [sfxEnabled, playNote, getContext]
+  )
+
+  const playSoundClip = useCallback(
+    (url, { category = 'animals', itemId = '', maxDurationMs = 4500, onEnd } = {}) => {
+      stopSoundClip()
+      if (!sfxEnabled) {
+        onEnd?.()
+        return
+      }
+      if (!url) {
+        playCategoryFallbackSound(category, itemId)
+        clipTimerRef.current = setTimeout(() => {
+          clipTimerRef.current = null
+          onEnd?.()
+        }, 550)
+        return
+      }
+
+      try {
+        const el = new Audio(url)
+        el.volume = 0.88
+        activeClipRef.current = el
+
+        const finish = () => {
+          if (activeClipRef.current === el) {
+            stopSoundClip()
+            onEnd?.()
+          }
+        }
+
+        el.addEventListener('ended', finish, { once: true })
+        el.addEventListener(
+          'error',
+          () => {
+            if (activeClipRef.current === el) {
+              stopSoundClip()
+              playCategoryFallbackSound(category, itemId)
+              onEnd?.()
+            }
+          },
+          { once: true }
+        )
+
+        clipTimerRef.current = setTimeout(finish, maxDurationMs)
+
+        const playPromise = el.play()
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            if (activeClipRef.current === el) {
+              stopSoundClip()
+              playCategoryFallbackSound(category, itemId)
+              onEnd?.()
+            }
+          })
+        }
+      } catch {
+        playCategoryFallbackSound(category, itemId)
+        onEnd?.()
+      }
+    },
+    [sfxEnabled, stopSoundClip, playCategoryFallbackSound]
+  )
+
   const stopLullaby = useCallback(() => {
     lullabyTimersRef.current.forEach((id) => clearTimeout(id))
     lullabyTimersRef.current = []
@@ -320,11 +588,12 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
     return () => {
       stopLullaby()
       stopAchievementMusic()
+      stopSoundClip()
       if (ctxRef.current && ctxRef.current.state !== 'closed') {
         ctxRef.current.close().catch(() => {})
       }
     }
-  }, [stopLullaby, stopAchievementMusic])
+  }, [stopLullaby, stopAchievementMusic, stopSoundClip])
 
   return useMemo(
     () => ({
@@ -337,6 +606,8 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       stopAchievementMusic,
       playGentleWiggle,
       playTwinkleChime,
+      playSoundClip,
+      stopSoundClip,
       playLullaby,
       stopLullaby,
     }),
@@ -350,6 +621,8 @@ export function useAudioEngine({ voiceEnabled = true, sfxEnabled = true }) {
       stopAchievementMusic,
       playGentleWiggle,
       playTwinkleChime,
+      playSoundClip,
+      stopSoundClip,
       playLullaby,
       stopLullaby,
     ]

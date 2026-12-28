@@ -60,6 +60,15 @@ const KEYBOARD_HINT_OPTIONS = [
   { id: 'always', label: 'Always On' },
 ]
 
+const EXPLORER_START_CATEGORIES = [
+  { id: 'animals', label: 'Animals' },
+  { id: 'birds', label: 'Birds' },
+  { id: 'vegetables', label: 'Vegetables' },
+  { id: 'fruits', label: 'Fruits' },
+  { id: 'vehicles', label: 'Vehicles' },
+  { id: 'all', label: 'All' },
+]
+
 const THEME_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'fruits', label: 'Fruits' },
@@ -466,6 +475,82 @@ export default function ParentPanel({
                         {opt.label}
                       </button>
                     ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* World Explorer Settings */}
+          {(controls.includes('explorerCategory') || controls.includes('explorerBehavior')) && (
+            <div className="parent-grid-2">
+              {controls.includes('explorerCategory') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Starting Category</h3>
+                  <div className="parent-pill-row">
+                    {EXPLORER_START_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        className={`parent-pill-btn ${
+                          gameSettings.themeFilter === cat.id ? 'active' : ''
+                        }`}
+                        onClick={() =>
+                          onUpdateGameSetting(targetGameId, 'themeFilter', cat.id)
+                        }
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {controls.includes('explorerBehavior') && (
+                <section className="parent-section">
+                  <h3 className="parent-section-title">Playback Options</h3>
+                  <div className="parent-pill-row">
+                    <button
+                      type="button"
+                      className={`parent-pill-btn ${gameSettings.autoSpeak ? 'on' : ''}`}
+                      onClick={() =>
+                        onUpdateGameSetting(
+                          targetGameId,
+                          'autoSpeak',
+                          !gameSettings.autoSpeak
+                        )
+                      }
+                    >
+                      Auto-Speak Name: {gameSettings.autoSpeak ? 'ON' : 'OFF'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`parent-pill-btn ${gameSettings.autoSound ? 'on' : ''}`}
+                      onClick={() =>
+                        onUpdateGameSetting(
+                          targetGameId,
+                          'autoSound',
+                          !gameSettings.autoSound
+                        )
+                      }
+                    >
+                      Auto-Play Sound: {gameSettings.autoSound ? 'ON' : 'OFF'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`parent-pill-btn ${gameSettings.shuffleOrder ? 'on' : ''}`}
+                      onClick={() =>
+                        onUpdateGameSetting(
+                          targetGameId,
+                          'shuffleOrder',
+                          !gameSettings.shuffleOrder
+                        )
+                      }
+                    >
+                      Order: {gameSettings.shuffleOrder ? 'Shuffled' : 'Ordered'}
+                    </button>
                   </div>
                 </section>
               )}

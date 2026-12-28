@@ -63,6 +63,10 @@ function summarizeGameSettings(game, gameSettings, customWordsCount) {
   if (game.controls.includes('trainLength')) {
     pills.push(`${gameSettings.length} Keys`)
   }
+  if (game.controls.includes('explorerCategory')) {
+    const cat = gameSettings.themeFilter || 'animals'
+    pills.push(cat[0].toUpperCase() + cat.slice(1))
+  }
   pills.push(gameSettings.voiceEnabled ? 'Voice ON' : 'Muted')
   return pills.slice(0, 3)
 }
@@ -163,9 +167,9 @@ export default function HomePage({
                   className="home-settings-btn"
                   onClick={() => onOpenGameSettings(game.id)}
                   aria-label={`Settings for ${game.title}`}
+                  title={`Settings for ${game.title}`}
                 >
                   <span aria-hidden="true">⚙️</span>
-                  <span>Settings</span>
                 </button>
               </div>
             </article>

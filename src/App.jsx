@@ -20,6 +20,7 @@ import HowManyMode from './modes/HowManyMode.jsx'
 import TenFrameMode from './modes/TenFrameMode.jsx'
 import AlphabetMode from './modes/AlphabetMode.jsx'
 import WordBuilderMode from './modes/WordBuilderMode.jsx'
+import WorldExplorerMode from './modes/WorldExplorerMode.jsx'
 import SurpriseRocketMode from './modes/SurpriseRocketMode.jsx'
 import AlphaTrainMode from './modes/AlphaTrainMode.jsx'
 import BunnyHopMode from './modes/BunnyHopMode.jsx'
@@ -44,6 +45,8 @@ function getGameBadgeLabel(gameId, gameSettings) {
       return '🧩 Big & Baby Match'
     case 'word-builder':
       return '✨ Word Builder'
+    case 'world-explorer':
+      return '🦁 Animal & World Sounds'
     case 'surprise-type':
       return '🚀 Surprise & Rocket'
     case 'alpha-train':
@@ -128,6 +131,7 @@ export default function App() {
   const handleGoHome = useCallback(async () => {
     audio.stopSpeech()
     audio.stopAchievementMusic()
+    audio.stopSoundClip()
     setSettingsModal(null)
     setActiveGameId(null)
     resetSession()
@@ -284,6 +288,18 @@ export default function App() {
               customWords={customWords}
               themeFilter={activeGameSettings.themeFilter}
               phonicsEnabled={activeGameSettings.phonicsEnabled}
+              audio={audio}
+              particleRef={particleRef}
+              isActive={isModeActive}
+            />
+          )}
+
+          {activeGameId === 'world-explorer' && (
+            <WorldExplorerMode
+              initialCategory={activeGameSettings.themeFilter}
+              autoSpeak={activeGameSettings.autoSpeak}
+              autoSound={activeGameSettings.autoSound}
+              shuffleOrder={activeGameSettings.shuffleOrder}
               audio={audio}
               particleRef={particleRef}
               isActive={isModeActive}
