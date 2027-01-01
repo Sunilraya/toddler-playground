@@ -516,7 +516,11 @@ const isDirectRun =
 if (isDirectRun) {
   const { server, config } = createAppServer();
   server.listen(config.port, config.host, () => {
-    console.log(`[kids-api] Listening on http://${config.host}:${config.port}`);
+    console.log(
+      `[kids-api] Listening on http://${config.host}:${config.port} | admin=${Boolean(
+        config.adminPassword
+      )} | devCode=${Boolean(config.devAccessCode)} | db=${config.dbPath}`
+    );
   });
 
   const shutdown = () => {

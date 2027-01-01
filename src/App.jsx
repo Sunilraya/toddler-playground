@@ -78,18 +78,19 @@ export default function App() {
   const [activeGameId, setActiveGameId] = useState(null)
   const [settingsModal, setSettingsModal] = useState(null)
   const [accessModal, setAccessModal] = useState(null)
-  const [isAdminRoute, setIsAdminRoute] = useState(() => {
+  const checkAdminLocation = () => {
     if (typeof window === 'undefined') return false
-    return window.location.pathname === '/admin' || window.location.hash === '#admin'
-  })
+    const cleanPath = window.location.pathname.replace(/\/+$/, '')
+    const cleanHash = window.location.hash.replace(/\/+$/, '').toLowerCase()
+    return cleanPath === '/admin' || cleanHash === '#admin' || cleanHash === '#/admin'
+  }
+  const [isAdminRoute, setIsAdminRoute] = useState(checkAdminLocation)
 
   const auth = useAuth()
 
   useEffect(() => {
     const syncRoute = () => {
-      const next =
-        window.location.pathname === '/admin' || window.location.hash === '#admin'
-      setIsAdminRoute(next)
+      setIsAdminRoute(checkAdminLocation())
     }
     window.addEventListener('popstate', syncRoute)
     window.addEventListener('hashchange', syncRoute)

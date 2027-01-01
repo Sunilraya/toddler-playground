@@ -30,6 +30,7 @@ async function apiRequest(url, options = {}) {
     },
     ...options,
   })
+  const contentType = res.headers.get('content-type') || ''
   let data = null
   try {
     data = await res.json()
@@ -38,6 +39,11 @@ async function apiRequest(url, options = {}) {
   }
   if (!res.ok) {
     throw new Error(data?.error || `Request failed (${res.status})`)
+  }
+  if (!contentType.includes('application/json') || data === null) {
+    throw new Error(
+      `Backend API unreachable (HTTP ${res.status}). Check that kids-api is running and Nginx proxies /api/ to 127.0.0.1:4000.`
+    )
   }
   return data
 }

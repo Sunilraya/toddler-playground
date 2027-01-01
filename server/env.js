@@ -12,12 +12,18 @@ let fallbackSessionSecret = null;
  * Parse a lightweight .env file without mutating existing process.env keys.
  */
 export function loadDotEnvFile(envFilePath = path.join(__dirname, '.env')) {
-  if (!fs.existsSync(envFilePath)) {
+  let raw = '';
+  try {
+    if (!fs.existsSync(envFilePath)) {
+      return {};
+    }
+    raw = fs.readFileSync(envFilePath, 'utf8');
+  } catch (err) {
+    console.error(`[env] Failed to read ${envFilePath}: ${err.message}`);
     return {};
   }
 
   const parsed = {};
-  const raw = fs.readFileSync(envFilePath, 'utf8');
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
