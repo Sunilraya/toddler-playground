@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useMemo } from 'react'
+import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { useLocalStorage } from './hooks/useLocalStorage.js'
 import { useFullscreenLock } from './hooks/useFullscreenLock.js'
 import { useAudioEngine } from './hooks/useAudioEngine.js'
@@ -12,7 +12,7 @@ import { DEFAULT_WORDS } from './data/defaultWords.js'
 import HomePage from './components/HomePage.jsx'
 import ParticleCanvas from './components/ParticleCanvas.jsx'
 import StartOverlay from './components/StartOverlay.jsx'
-import ParentPanel, { ParentCornerButton } from './components/ParentPanel.jsx'
+import ParentPanel, { ParentCornerControls } from './components/ParentPanel.jsx'
 import SleepyMoon from './components/SleepyMoon.jsx'
 import TapCountMode from './modes/TapCountMode.jsx'
 import FillBasketMode from './modes/FillBasketMode.jsx'
@@ -74,6 +74,24 @@ export default function App() {
 
   const [activeGameId, setActiveGameId] = useState(null)
   const [settingsModal, setSettingsModal] = useState(null)
+  const [isTouchDevice, setIsTouchDevice] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return (
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      window.innerWidth <= 820
+    )
+  })
+
+  useEffect(() => {
+    const checkTouch = () => {
+      setIsTouchDevice(
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+          window.innerWidth <= 820
+      )
+    }
+    window.addEventListener('resize', checkTouch)
+    return () => window.removeEventListener('resize', checkTouch)
+  }, [])
 
   const particleRef = useRef(null)
 
@@ -215,7 +233,10 @@ export default function App() {
       )}
 
       {(isInGame && hasStarted && !isPaused) || sleepy.isSleepy ? (
-        <ParentCornerButton
+        <ParentCornerControls
+          isTouchDevice={isTouchDevice}
+          showHome={isInGame && !sleepy.isSleepy}
+          onGoHome={handleGoHome}
           onUnlock={() => setSettingsModal({ gameId: activeGameId })}
         />
       ) : null}

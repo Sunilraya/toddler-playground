@@ -6,9 +6,18 @@ const QWERTY_ROWS = [
   ['Z', 'X', 'C', 'V', 'B', 'N', 'M'],
 ]
 
+function detectTouchOrNarrow() {
+  if (typeof window === 'undefined') return false
+  return (
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+    window.innerWidth <= 820
+  )
+}
+
 /**
- * Optional miniature QWERTY keyboard guide for toddlers learning key locations.
- * Supports mode: 'off' | 'auto5s' | 'always'.
+ * Miniature QWERTY keyboard for typing games.
+ * - On desktop: hidden when mode === 'off', auto-fades in when 'auto5s', always shown when 'always'.
+ * - On mobile / touch screens: always shown as tappable on-screen keys while respecting hint mode.
  */
 export default function KeyboardHintMap({
   mode = 'off',
@@ -18,6 +27,13 @@ export default function KeyboardHintMap({
   onSelectLetter,
 }) {
   const [timerExpired, setTimerExpired] = useState(false)
+  const [isTouchOrNarrow, setIsTouchOrNarrow] = useState(detectTouchOrNarrow)
+
+  useEffect(() => {
+    const onResize = () => setIsTouchOrNarrow(detectTouchOrNarrow())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
     if (mode !== 'auto5s' || isHidden) {
@@ -31,17 +47,27 @@ export default function KeyboardHintMap({
     return () => clearTimeout(id)
   }, [mode, targetLetter, roundKey, isHidden])
 
-  if (mode === 'off' || isHidden) return null
-  if (mode === 'auto5s' && !timerExpired) return null
+  if (isHidden) return null
 
+  const showKeyboard = isTouchOrNarrow
+    ? true
+    : mode === 'always' || (mode === 'auto5s' && timerExpired)
+
+  if (!showKeyboard) return null
+
+  const showTargetHighlight =
+    mode === 'always' || (mode === 'auto5s' && timerExpired)
   const targetUpper = targetLetter.toUpperCase()
 
   return (
-    <div className="kbd-hint-map anim-fade-slow" aria-label="Keyboard helper map">
+    <div
+      className={`kbd-hint-map ${!isTouchOrNarrow ? 'anim-fade-slow' : ''}`}
+      aria-label="On-screen keyboard"
+    >
       {QWERTY_ROWS.map((row, rowIdx) => (
         <div key={rowIdx} className="kbd-hint-row">
           {row.map((letter) => {
-            const isTarget = letter === targetUpper
+            const isTarget = showTargetHighlight && letter === targetUpper
             return (
               <button
                 key={letter}

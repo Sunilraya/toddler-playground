@@ -54,9 +54,8 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
   const wasFullscreenRef = useRef(false)
 
   const enterPlayground = useCallback(async () => {
-    if (onResumeAudio) {
-      await onResumeAudio()
-    }
+    // Trigger AudioContext resume synchronously inside the tap/click gesture for iOS Safari
+    const audioPromise = onResumeAudio ? onResumeAudio() : null
 
     const rootEl = document.documentElement
     if (rootEl && typeof rootEl.requestFullscreen === 'function') {
@@ -67,10 +66,14 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
         wasFullscreenRef.current = true
         setIsFullscreen(true)
       } catch {
-        // Allow play even if browser environment denies fullscreen (e.g. headless/iframe)
+        // Allow play even if browser environment denies fullscreen (e.g. iOS Safari / iframe)
         wasFullscreenRef.current = Boolean(document.fullscreenElement)
         setIsFullscreen(Boolean(document.fullscreenElement))
       }
+    }
+
+    if (audioPromise) {
+      await audioPromise.catch(() => {})
     }
 
     setHasStarted(true)

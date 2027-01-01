@@ -3,7 +3,8 @@ import { GAMES_MAP } from '../data/gamesRegistry.js'
 import { DEFAULT_WORDS } from '../data/defaultWords.js'
 import SvgBuddy, { SVG_BUDDY_CATALOG } from './SvgBuddy.jsx'
 
-const HOLD_DURATION_MS = 3000
+const DESKTOP_HOLD_MS = 3000
+const MOBILE_HOLD_MS = 1500
 const RING_RADIUS = 25
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
@@ -133,41 +134,61 @@ function resizeImageFileToDataUrl(file, maxSize = 280) {
   })
 }
 
-export function ParentCornerButton({ onUnlock }) {
+function HoldCornerButton({
+  icon,
+  holdMs = DESKTOP_HOLD_MS,
+  ringColor = '#06D6A0',
+  title,
+  ariaLabel,
+  onTrigger,
+}) {
   const [holdProgress, setHoldProgress] = useState(0)
   const [isHolding, setIsHolding] = useState(false)
+  const [showHint, setShowHint] = useState(false)
   const holdStartRef = useRef(0)
   const rafRef = useRef(null)
+  const hintTimerRef = useRef(null)
 
-  const cancelHold = useCallback(() => {
+  const cancelHold = useCallback((wasEarlyRelease = false) => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current)
       rafRef.current = null
     }
     setIsHolding(false)
     setHoldProgress(0)
+    if (wasEarlyRelease) {
+      setShowHint(true)
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+      hintTimerRef.current = setTimeout(() => setShowHint(false), 1400)
+    }
   }, [])
 
-  useEffect(() => cancelHold, [cancelHold])
+  useEffect(() => {
+    return () => {
+      cancelHold(false)
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    }
+  }, [cancelHold])
 
   const stepHold = useCallback(() => {
     const elapsed = performance.now() - holdStartRef.current
-    const ratio = Math.min(1, elapsed / HOLD_DURATION_MS)
+    const ratio = Math.min(1, elapsed / holdMs)
     setHoldProgress(ratio)
 
     if (ratio >= 1) {
-      cancelHold()
-      onUnlock()
+      cancelHold(false)
+      onTrigger()
     } else {
       rafRef.current = requestAnimationFrame(stepHold)
     }
-  }, [cancelHold, onUnlock])
+  }, [cancelHold, holdMs, onTrigger])
 
   const startHold = useCallback(
     (e) => {
       e.stopPropagation()
       if (e.button !== undefined && e.button !== 0) return
-      cancelHold()
+      cancelHold(false)
+      setShowHint(false)
       setIsHolding(true)
       holdStartRef.current = performance.now()
       rafRef.current = requestAnimationFrame(stepHold)
@@ -176,49 +197,93 @@ export function ParentCornerButton({ onUnlock }) {
   )
 
   const dashOffset = RING_CIRCUMFERENCE * (1 - holdProgress)
+  const holdSecondsLabel = (holdMs / 1000).toFixed(holdMs % 1000 === 0 ? 0 : 1)
 
   return (
-    <button
-      type="button"
-      className={`parent-corner-btn ${isHolding ? 'holding' : ''}`}
-      onPointerDown={startHold}
-      onPointerUp={(e) => {
-        e.stopPropagation()
-        cancelHold()
-      }}
-      onPointerLeave={cancelHold}
-      onPointerCancel={cancelHold}
-      onClick={(e) => e.stopPropagation()}
-      title="Hold for 3 seconds (or press Ctrl+Shift+P) to open Game Settings"
-      aria-label="Hold 3 seconds to open Parent Corner"
-    >
-      <svg className="parent-corner-ring" viewBox="0 0 58 58" aria-hidden="true">
-        <circle
-          cx="29"
-          cy="29"
-          r={RING_RADIUS}
-          fill="none"
-          stroke="rgba(36, 48, 94, 0.14)"
-          strokeWidth="4"
-        />
-        {holdProgress > 0 && (
+    <div className="corner-hold-wrap">
+      {showHint && (
+        <span className="corner-hold-tip anim-pop-in">
+          Hold {holdSecondsLabel}s
+        </span>
+      )}
+      <button
+        type="button"
+        className={`parent-corner-btn ${isHolding ? 'holding' : ''}`}
+        onPointerDown={startHold}
+        onPointerUp={(e) => {
+          e.stopPropagation()
+          if (isHolding && holdProgress < 1) {
+            cancelHold(true)
+          } else {
+            cancelHold(false)
+          }
+        }}
+        onPointerLeave={() => cancelHold(false)}
+        onPointerCancel={() => cancelHold(false)}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={(e) => e.stopPropagation()}
+        title={title}
+        aria-label={ariaLabel}
+      >
+        <svg className="parent-corner-ring" viewBox="0 0 58 58" aria-hidden="true">
           <circle
             cx="29"
             cy="29"
             r={RING_RADIUS}
             fill="none"
-            stroke="#06D6A0"
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={dashOffset}
+            stroke="rgba(36, 48, 94, 0.14)"
+            strokeWidth="4"
           />
-        )}
-      </svg>
-      <span className="parent-corner-icon" aria-hidden="true">
-        🔒
-      </span>
-    </button>
+          {holdProgress > 0 && (
+            <circle
+              cx="29"
+              cy="29"
+              r={RING_RADIUS}
+              fill="none"
+              stroke={ringColor}
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={dashOffset}
+            />
+          )}
+        </svg>
+        <span className="parent-corner-icon" aria-hidden="true">
+          {icon}
+        </span>
+      </button>
+    </div>
+  )
+}
+
+export function ParentCornerControls({ isTouchDevice, showHome, onGoHome, onUnlock }) {
+  const holdMs = isTouchDevice ? MOBILE_HOLD_MS : DESKTOP_HOLD_MS
+
+  return (
+    <div className="parent-corner-bar">
+      {isTouchDevice && showHome && (
+        <HoldCornerButton
+          icon="🏠"
+          holdMs={MOBILE_HOLD_MS}
+          ringColor="#4CC9F0"
+          title="Hold 1.5 seconds to return to Games Home"
+          ariaLabel="Hold 1.5 seconds to return to Games Home"
+          onTrigger={onGoHome}
+        />
+      )}
+      <HoldCornerButton
+        icon={isTouchDevice ? '⚙️' : '🔒'}
+        holdMs={holdMs}
+        ringColor="#06D6A0"
+        title={
+          isTouchDevice
+            ? 'Hold 1.5 seconds to open Game Settings'
+            : 'Hold 3 seconds (or press Ctrl+Shift+P) to open Game Settings'
+        }
+        ariaLabel="Hold to open Parent Corner Settings"
+        onTrigger={onUnlock}
+      />
+    </div>
   )
 }
 
