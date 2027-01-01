@@ -16,7 +16,7 @@ import {
 } from './security.js';
 
 const USER_COOKIE = 'kids_session';
-const DEV_COOKIE = 'kids_dev_session';
+const LEGACY_DEV_COOKIE = 'kids_dev_session';
 const ADMIN_COOKIE = 'kids_admin_session';
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -89,6 +89,13 @@ function buildPublicConfig(config) {
   };
 }
 
+function generateReadableCouponCode(benefitType) {
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+  if (benefitType === 'lifetime') return `CSL-LIFE-${suffix}`;
+  if (benefitType === 'days_365') return `CSL-1YR-${suffix}`;
+  return `CSL-30D-${suffix}`;
+}
+
 /**
  * Create the Node HTTP server instance wired to SQLite and security helpers.
  */
@@ -97,12 +104,11 @@ export function createAppServer(configOverrides = {}) {
   const db = createDatabase(config);
 
   const authLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 25 });
-  const codeLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 15 });
+  const couponLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 15 });
   const paymentLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, maxAttempts: 10 });
   const adminLoginLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, maxAttempts: 10 });
 
   const userSessionTtlMs = config.sessionTtlDays * 24 * 60 * 60 * 1000;
-  const devSessionTtlMs = 30 * 24 * 60 * 60 * 1000;
   const adminSessionTtlMs = 12 * 60 * 60 * 1000;
 
   function resolveSessions(req) {
@@ -116,17 +122,6 @@ export function createAppServer(configOverrides = {}) {
       }
     }
 
-    let activeDevCookieCode = null;
-    if (cookies[DEV_COOKIE]) {
-      const devPayload = verifyToken(cookies[DEV_COOKIE], config.sessionSecret);
-      if (devPayload?.devCodeId) {
-        const dc = db.getDevCodeById(devPayload.devCodeId);
-        if (dc && dc.is_active) {
-          activeDevCookieCode = dc;
-        }
-      }
-    }
-
     let isAdmin = false;
     if (cookies[ADMIN_COOKIE]) {
       const adminPayload = verifyToken(cookies[ADMIN_COOKIE], config.sessionSecret);
@@ -135,26 +130,19 @@ export function createAppServer(configOverrides = {}) {
       }
     }
 
-    return { userRow, activeDevCookieCode, isAdmin };
+    return { userRow, isAdmin };
   }
 
-  function buildMePayload(req) {
-    const { userRow, activeDevCookieCode } = resolveSessions(req);
+  function buildUserPayload(userRow) {
     const entitlement = computeUserEntitlement(userRow);
     const payments = userRow ? db.getUserPayments(userRow.id, 10) : [];
-
-    const hasDevSession = Boolean(entitlement.isDev || activeDevCookieCode);
-    const hasFullAccess = Boolean(entitlement.hasFullAccess || activeDevCookieCode);
-    const devCodeHint = entitlement.user?.devCodeHint || activeDevCookieCode?.code_hint || null;
+    const redeemedCoupons = userRow ? db.getUserRedeemedCoupons(userRow.id, 20) : [];
 
     return {
-      authenticated: entitlement.authenticated,
-      hasFullAccess,
-      isDev: hasDevSession,
-      devCodeHint,
-      user: entitlement.user,
+      ...entitlement,
       latestPayment: payments[0] || null,
       payments,
+      redeemedCoupons,
     };
   }
 
@@ -193,7 +181,8 @@ export function createAppServer(configOverrides = {}) {
       }
 
       if (method === 'GET' && pathname === '/api/me') {
-        return sendJson(res, 200, buildMePayload(req));
+        const { userRow } = resolveSessions(req);
+        return sendJson(res, 200, buildUserPayload(userRow));
       }
 
       if (method === 'POST' && pathname === '/api/auth/register') {
@@ -217,19 +206,10 @@ export function createAppServer(configOverrides = {}) {
           return sendJson(res, result.status || 400, { error: result.error });
         }
 
-        const { activeDevCookieCode } = resolveSessions(req);
-        const ent = computeUserEntitlement(result.userRow);
         return sendJson(
           res,
           201,
-          {
-            ...ent,
-            isDev: Boolean(ent.isDev || activeDevCookieCode),
-            hasFullAccess: Boolean(ent.hasFullAccess || activeDevCookieCode),
-            devCodeHint: ent.user?.devCodeHint || activeDevCookieCode?.code_hint || null,
-            latestPayment: null,
-            payments: [],
-          },
+          buildUserPayload(result.userRow),
           [makeUserCookieHeader(req, result.userRow.id)]
         );
       }
@@ -254,20 +234,10 @@ export function createAppServer(configOverrides = {}) {
           return sendJson(res, result.status || 401, { error: result.error });
         }
 
-        const { activeDevCookieCode } = resolveSessions(req);
-        const ent = computeUserEntitlement(result.userRow);
-        const payments = db.getUserPayments(result.userRow.id, 10);
         return sendJson(
           res,
           200,
-          {
-            ...ent,
-            isDev: Boolean(ent.isDev || activeDevCookieCode),
-            hasFullAccess: Boolean(ent.hasFullAccess || activeDevCookieCode),
-            devCodeHint: ent.user?.devCodeHint || activeDevCookieCode?.code_hint || null,
-            latestPayment: payments[0] || null,
-            payments,
-          },
+          buildUserPayload(result.userRow),
           [makeUserCookieHeader(req, result.userRow.id)]
         );
       }
@@ -277,56 +247,39 @@ export function createAppServer(configOverrides = {}) {
           res,
           200,
           { ok: true },
-          [clearCookieHeader(req, USER_COOKIE), clearCookieHeader(req, DEV_COOKIE)]
+          [clearCookieHeader(req, USER_COOKIE), clearCookieHeader(req, LEGACY_DEV_COOKIE)]
         );
       }
 
-      if (method === 'POST' && pathname === '/api/auth/redeem-code') {
-        const limit = codeLimiter.consume(`devcode:${ip}`);
+      if (method === 'POST' && pathname === '/api/coupons/redeem') {
+        const limit = couponLimiter.consume(`coupon:${ip}`);
         if (!limit.allowed) {
           return sendJson(res, 429, {
-            error: `Too many code attempts. Wait ${limit.retryAfterSec}s.`,
+            error: `Too many coupon attempts. Please wait ${limit.retryAfterSec}s.`,
           });
         }
-        const body = await readJsonBody(req);
+
         const { userRow } = resolveSessions(req);
-        const result = db.redeemDevCode({
-          rawCode: body.code,
-          userId: userRow ? userRow.id : null,
-        });
-        if (result.error) {
-          return sendJson(res, result.status || 401, { error: result.error });
+        if (!userRow) {
+          return sendJson(res, 401, {
+            error: 'Please sign in or create an account first so this coupon saves to your email.',
+          });
         }
 
-        const devToken = signToken(
-          { devCodeId: result.devCode.id },
-          config.sessionSecret,
-          devSessionTtlMs
-        );
-        const devCookie = serializeCookie(DEV_COOKIE, devToken, {
-          httpOnly: true,
-          sameSite: 'Lax',
-          maxAgeSeconds: Math.floor(devSessionTtlMs / 1000),
-          secure: shouldUseSecureCookie(req, config.cookieSecure),
+        const body = await readJsonBody(req);
+        const result = db.redeemCoupon({
+          userId: userRow.id,
+          rawCode: body.code,
         });
+        if (result.error) {
+          return sendJson(res, result.status || 400, { error: result.error });
+        }
 
-        const updatedUser = userRow ? db.getUserById(userRow.id) : null;
-        const ent = computeUserEntitlement(updatedUser);
-        const payments = updatedUser ? db.getUserPayments(updatedUser.id, 10) : [];
-
-        return sendJson(
-          res,
-          200,
-          {
-            ...ent,
-            hasFullAccess: true,
-            isDev: true,
-            devCodeHint: result.devCode.codeHint,
-            latestPayment: payments[0] || null,
-            payments,
-          },
-          [devCookie]
-        );
+        return sendJson(res, 200, {
+          ...buildUserPayload(result.userRow),
+          message: result.message,
+          coupon: result.coupon,
+        });
       }
 
       if (method === 'POST' && pathname === '/api/payments/submit') {
@@ -439,6 +392,7 @@ export function createAppServer(configOverrides = {}) {
           const result = db.activateEmailDirectly({
             email: body.email,
             durationDays: body.durationDays,
+            isLifetime: Boolean(body.isLifetime),
             note: body.note || '',
           });
           if (result.error) {
@@ -456,17 +410,18 @@ export function createAppServer(configOverrides = {}) {
           return sendJson(res, 200, result);
         }
 
-        if (method === 'POST' && pathname === '/api/admin/dev-codes/create') {
+        if (method === 'POST' && pathname === '/api/admin/coupons/create') {
           const body = await readJsonBody(req);
+          const benefitType = body.benefitType || 'days_30';
           const generatedCode =
-            body.customCode ||
-            `KIDS-DEV-${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto
-              .randomBytes(2)
-              .toString('hex')
-              .toUpperCase()}`;
-          const result = db.createDevCode({
-            label: body.label || 'Developer Testing Code',
+            (body.customCode && String(body.customCode).trim()) ||
+            generateReadableCouponCode(benefitType);
+
+          const result = db.createCoupon({
             customCode: generatedCode,
+            label: body.label || '',
+            benefitType,
+            maxUses: body.maxUses,
           });
           if (result.error) {
             return sendJson(res, result.status || 400, { error: result.error });
@@ -474,9 +429,9 @@ export function createAppServer(configOverrides = {}) {
           return sendJson(res, 201, result);
         }
 
-        if (method === 'POST' && pathname === '/api/admin/dev-codes/toggle') {
+        if (method === 'POST' && pathname === '/api/admin/coupons/toggle') {
           const body = await readJsonBody(req);
-          const result = db.toggleDevCode({
+          const result = db.toggleCoupon({
             id: body.id,
             isActive: Boolean(body.isActive),
           });
@@ -519,7 +474,7 @@ if (isDirectRun) {
     console.log(
       `[kids-api] Listening on http://${config.host}:${config.port} | admin=${Boolean(
         config.adminPassword
-      )} | devCode=${Boolean(config.devAccessCode)} | db=${config.dbPath}`
+      )} | seedCoupon=${Boolean(config.devAccessCode)} | db=${config.dbPath}`
     );
   });
 

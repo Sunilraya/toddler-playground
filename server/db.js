@@ -2,26 +2,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  hashDevCode,
-  maskDevCode,
   hashPassword,
   verifyPassword,
   normalizeEmail,
   normalizeUtr,
-  normalizeDevCode,
+  normalizeCouponCode,
   safeText,
 } from './security.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export const COUPON_BENEFITS = {
+  lifetime: { type: 'lifetime', label: 'All-Time Lifetime Access', days: null },
+  days_30: { type: 'days_30', label: '+30 Days Free Access', days: 30 },
+  days_365: { type: 'days_365', label: '+1 Year Free Access', days: 365 },
+};
+
 /**
- * Compute entitlement fields from a raw users row (and optional active dev-code join).
+ * Compute entitlement fields from a raw users row.
  */
 export function computeUserEntitlement(userRow) {
   if (!userRow) {
     return {
       authenticated: false,
       hasFullAccess: false,
+      isLifetime: false,
       isDev: false,
       user: null,
     };
@@ -32,18 +37,24 @@ export function computeUserEntitlement(userRow) {
   const isSubscriptionActive =
     userRow.plan_status === 'active' && Number.isFinite(expiresMs) && expiresMs > now;
 
+  const isLifetime = Boolean(userRow.is_lifetime || userRow.plan_status === 'lifetime');
+
   const devFlag = Boolean(userRow.is_dev);
   const devCodeStillActive =
     userRow.dev_code_id == null ? true : Boolean(userRow.linked_dev_code_active);
   const isDev = devFlag && devCodeStillActive;
 
-  const hasFullAccess = isDev || isSubscriptionActive;
-  const daysRemaining = isSubscriptionActive
-    ? Math.max(1, Math.ceil((expiresMs - now) / DAY_MS))
-    : 0;
+  const hasFullAccess = isLifetime || isDev || isSubscriptionActive;
+  const daysRemaining = isLifetime
+    ? null
+    : isSubscriptionActive
+      ? Math.max(1, Math.ceil((expiresMs - now) / DAY_MS))
+      : 0;
 
   let effectiveStatus = userRow.plan_status || 'free';
-  if (isDev && !isSubscriptionActive) {
+  if (isLifetime) {
+    effectiveStatus = 'lifetime';
+  } else if (isDev && !isSubscriptionActive) {
     effectiveStatus = 'developer';
   } else if (isSubscriptionActive) {
     effectiveStatus = 'active';
@@ -54,6 +65,7 @@ export function computeUserEntitlement(userRow) {
   return {
     authenticated: true,
     hasFullAccess,
+    isLifetime,
     isDev,
     user: {
       id: userRow.id,
@@ -61,6 +73,7 @@ export function computeUserEntitlement(userRow) {
       name: userRow.name || '',
       planStatus: userRow.plan_status,
       effectiveStatus,
+      isLifetime,
       planStartedAt: userRow.plan_started_at || null,
       expiresAt: userRow.expires_at || null,
       daysRemaining,
@@ -91,8 +104,27 @@ function formatPaymentRow(row) {
   };
 }
 
+function formatCouponRow(row, redemptions = undefined) {
+  if (!row) return null;
+  const benefit = COUPON_BENEFITS[row.benefit_type] || COUPON_BENEFITS.days_30;
+  return {
+    id: row.id,
+    code: row.code,
+    label: row.label || '',
+    benefitType: row.benefit_type,
+    benefitLabel: benefit.label,
+    grantedDays: benefit.days,
+    maxUses: row.max_uses ?? null,
+    usesCount: row.uses_count,
+    isActive: Boolean(row.is_active),
+    lastUsedAt: row.last_used_at || null,
+    createdAt: row.created_at,
+    ...(redemptions !== undefined ? { redemptions } : {}),
+  };
+}
+
 /**
- * Initialize SQLite database, schema, and transactional data operations.
+ * Initialize SQLite database, schema, migrations, and transactional data operations.
  */
 export function createDatabase(config) {
   if (config.dbPath !== ':memory:') {
@@ -126,6 +158,7 @@ export function createDatabase(config) {
       plan_status TEXT NOT NULL DEFAULT 'free',
       plan_started_at TEXT,
       expires_at TEXT,
+      is_lifetime INTEGER NOT NULL DEFAULT 0,
       is_dev INTEGER NOT NULL DEFAULT 0,
       dev_code_id INTEGER REFERENCES dev_codes(id) ON DELETE SET NULL,
       dev_code_hint TEXT,
@@ -150,8 +183,31 @@ export function createDatabase(config) {
     CREATE TABLE IF NOT EXISTS preapproved_emails (
       email TEXT PRIMARY KEY,
       duration_days INTEGER NOT NULL DEFAULT 30,
+      is_lifetime INTEGER NOT NULL DEFAULT 0,
       note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS coupons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL DEFAULT '',
+      benefit_type TEXT NOT NULL,
+      max_uses INTEGER,
+      uses_count INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      last_used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS coupon_redemptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      coupon_id INTEGER NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      benefit_type TEXT NOT NULL,
+      granted_days INTEGER,
+      redeemed_at TEXT NOT NULL,
+      UNIQUE(coupon_id, user_id)
     );
 
     CREATE TABLE IF NOT EXISTS audit_logs (
@@ -167,9 +223,23 @@ export function createDatabase(config) {
       ON payment_requests(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_payment_user_created
       ON payment_requests(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_user
+      ON coupon_redemptions(user_id, redeemed_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_coupon_redemptions_coupon
+      ON coupon_redemptions(coupon_id, redeemed_at DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_created
       ON audit_logs(id DESC);
   `);
+
+  // Non-destructive column migrations for existing databases.
+  const userCols = db.prepare(`PRAGMA table_info(users)`).all();
+  if (!userCols.some((c) => c.name === 'is_lifetime')) {
+    db.exec(`ALTER TABLE users ADD COLUMN is_lifetime INTEGER NOT NULL DEFAULT 0`);
+  }
+  const preCols = db.prepare(`PRAGMA table_info(preapproved_emails)`).all();
+  if (!preCols.some((c) => c.name === 'is_lifetime')) {
+    db.exec(`ALTER TABLE preapproved_emails ADD COLUMN is_lifetime INTEGER NOT NULL DEFAULT 0`);
+  }
 
   function withTransaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -181,7 +251,7 @@ export function createDatabase(config) {
       try {
         db.exec('ROLLBACK');
       } catch {
-        // Ignore rollback failure when transaction is already closed.
+        // Ignore rollback failure when already closed.
       }
       throw err;
     }
@@ -216,18 +286,16 @@ export function createDatabase(config) {
       .get(email);
   }
 
-  // Seed default DEV_ACCESS_CODE from env cleanly on boot (idempotent).
+  // Optional bootstrap lifetime coupon from DEV_ACCESS_CODE env (idempotent; won't re-enable if disabled).
   if (config.devAccessCode) {
-    const normalized = normalizeDevCode(config.devAccessCode);
+    const normalized = normalizeCouponCode(config.devAccessCode);
     if (normalized) {
-      const hash = hashDevCode(normalized);
-      const hint = maskDevCode(normalized);
-      const existing = db.prepare(`SELECT id FROM dev_codes WHERE code_hash = ?`).get(hash);
+      const existing = db.prepare(`SELECT id FROM coupons WHERE code = ?`).get(normalized);
       if (!existing) {
         db.prepare(
-          `INSERT INTO dev_codes (label, code_hint, code_hash, is_active, uses_count, created_at)
-           VALUES (?, ?, ?, 1, 0, ?)`
-        ).run('Primary Env Developer Code', hint, hash, new Date().toISOString());
+          `INSERT INTO coupons (code, label, benefit_type, max_uses, uses_count, is_active, created_at)
+           VALUES (?, ?, 'lifetime', NULL, 0, 1, ?)`
+        ).run(normalized, 'Env Bootstrap Lifetime Coupon', new Date().toISOString());
       }
     }
   }
@@ -241,12 +309,6 @@ export function createDatabase(config) {
       return getUserJoinedById(userId);
     },
 
-    getDevCodeById(codeId) {
-      return db
-        .prepare(`SELECT id, label, code_hint, is_active, uses_count, last_used_at, created_at FROM dev_codes WHERE id = ?`)
-        .get(codeId);
-    },
-
     getUserPayments(userId, limit = 10) {
       const rows = db
         .prepare(
@@ -257,6 +319,28 @@ export function createDatabase(config) {
         )
         .all(userId, limit);
       return rows.map(formatPaymentRow);
+    },
+
+    getUserRedeemedCoupons(userId, limit = 20) {
+      const rows = db
+        .prepare(
+          `SELECT r.id, r.benefit_type, r.granted_days, r.redeemed_at, c.code, c.label
+           FROM coupon_redemptions r
+           JOIN coupons c ON c.id = r.coupon_id
+           WHERE r.user_id = ?
+           ORDER BY r.id DESC
+           LIMIT ?`
+        )
+        .all(userId, limit);
+      return rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        label: row.label || '',
+        benefitType: row.benefit_type,
+        benefitLabel: (COUPON_BENEFITS[row.benefit_type] || COUPON_BENEFITS.days_30).label,
+        grantedDays: row.granted_days ?? null,
+        redeemedAt: row.redeemed_at,
+      }));
     },
 
     registerUser({ email, password, name }) {
@@ -275,36 +359,53 @@ export function createDatabase(config) {
         const passwordHash = hashPassword(password);
         const safeName = safeText(name, 60);
 
-        // Apply pre-approved email entitlement immediately if admin activated it beforehand.
         const pre = db
-          .prepare(`SELECT email, duration_days, note FROM preapproved_emails WHERE email = ?`)
+          .prepare(`SELECT email, duration_days, is_lifetime, note FROM preapproved_emails WHERE email = ?`)
           .get(normEmail);
 
         let planStatus = 'free';
         let planStartedAt = null;
         let expiresAt = null;
+        let isLifetime = 0;
+
         if (pre) {
-          const days = Number(pre.duration_days) > 0 ? Number(pre.duration_days) : config.planDurationDays;
-          planStatus = 'active';
           planStartedAt = nowIso;
-          expiresAt = new Date(Date.now() + days * DAY_MS).toISOString();
+          if (pre.is_lifetime) {
+            isLifetime = 1;
+            planStatus = 'lifetime';
+          } else {
+            const days =
+              Number(pre.duration_days) > 0 ? Number(pre.duration_days) : config.planDurationDays;
+            planStatus = 'active';
+            expiresAt = new Date(Date.now() + days * DAY_MS).toISOString();
+          }
           db.prepare(`DELETE FROM preapproved_emails WHERE email = ?`).run(normEmail);
         }
 
         const info = db
           .prepare(
             `INSERT INTO users
-             (email, password_hash, name, plan_status, plan_started_at, expires_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+             (email, password_hash, name, plan_status, plan_started_at, expires_at, is_lifetime, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(normEmail, passwordHash, safeName, planStatus, planStartedAt, expiresAt, nowIso, nowIso);
+          .run(
+            normEmail,
+            passwordHash,
+            safeName,
+            planStatus,
+            planStartedAt,
+            expiresAt,
+            isLifetime,
+            nowIso,
+            nowIso
+          );
 
         const userRow = getUserJoinedById(Number(info.lastInsertRowid));
         addAudit(
           `user:${userRow.id}`,
           pre ? 'register_preapproved' : 'register',
           normEmail,
-          pre ? `Auto-activated for ${pre.duration_days} days` : ''
+          pre ? (pre.is_lifetime ? 'Lifetime pre-approved' : `Auto-activated ${pre.duration_days} days`) : ''
         );
 
         return { userRow };
@@ -381,50 +482,96 @@ export function createDatabase(config) {
       });
     },
 
-    redeemDevCode({ rawCode, userId = null }) {
-      const normalized = normalizeDevCode(rawCode);
+    redeemCoupon({ userId, rawCode }) {
+      const normalized = normalizeCouponCode(rawCode);
       if (!normalized) {
-        return { error: 'Please enter a valid developer testing code.', status: 400 };
+        return { error: 'Please enter a valid coupon code (letters/numbers).', status: 400 };
       }
 
-      const codeHash = hashDevCode(normalized);
       return withTransaction(() => {
-        const devCode = db
-          .prepare(`SELECT * FROM dev_codes WHERE code_hash = ?`)
-          .get(codeHash);
-
-        if (!devCode || !devCode.is_active) {
-          return { error: 'Invalid or disabled developer code.', status: 401 };
+        const user = getUserJoinedById(userId);
+        if (!user) {
+          return { error: 'Please sign in first to apply a coupon code.', status: 401 };
+        }
+        if (user.is_lifetime || user.plan_status === 'lifetime') {
+          return { error: 'Your account already has Lifetime All-Time Access!', status: 409 };
         }
 
-        const nowIso = new Date().toISOString();
-        db.prepare(
-          `UPDATE dev_codes
-           SET uses_count = uses_count + 1, last_used_at = ?
-           WHERE id = ?`
-        ).run(nowIso, devCode.id);
+        const coupon = db.prepare(`SELECT * FROM coupons WHERE code = ?`).get(normalized);
+        if (!coupon || !coupon.is_active) {
+          return { error: 'Invalid or disabled coupon code.', status: 400 };
+        }
 
-        if (userId) {
+        if (coupon.max_uses != null && coupon.uses_count >= coupon.max_uses) {
+          return { error: 'This coupon has reached its maximum redemption limit.', status: 409 };
+        }
+
+        const priorUse = db
+          .prepare(`SELECT id FROM coupon_redemptions WHERE coupon_id = ? AND user_id = ?`)
+          .get(coupon.id, userId);
+        if (priorUse) {
+          return { error: 'You have already redeemed this coupon on your account.', status: 409 };
+        }
+
+        const benefit = COUPON_BENEFITS[coupon.benefit_type];
+        if (!benefit) {
+          return { error: 'Invalid coupon configuration.', status: 500 };
+        }
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        let message = '';
+
+        if (benefit.type === 'lifetime') {
           db.prepare(
             `UPDATE users
-             SET is_dev = 1, dev_code_id = ?, dev_code_hint = ?, updated_at = ?
+             SET is_lifetime = 1,
+                 plan_status = 'lifetime',
+                 plan_started_at = COALESCE(plan_started_at, ?),
+                 updated_at = ?
              WHERE id = ?`
-          ).run(devCode.id, devCode.code_hint, nowIso, userId);
+          ).run(nowIso, nowIso, userId);
+          message = 'Coupon applied! Lifetime All-Time Access is now unlocked on your account.';
+        } else {
+          const existingExpiryMs = user.expires_at ? Date.parse(user.expires_at) : 0;
+          const baseMs =
+            user.plan_status === 'active' && Number.isFinite(existingExpiryMs) && existingExpiryMs > nowMs
+              ? existingExpiryMs
+              : nowMs;
+          const newExpiresIso = new Date(baseMs + benefit.days * DAY_MS).toISOString();
+          const startedIso =
+            user.plan_status === 'active' && Number.isFinite(existingExpiryMs) && existingExpiryMs > nowMs
+              ? user.plan_started_at || nowIso
+              : nowIso;
+
+          db.prepare(
+            `UPDATE users
+             SET plan_status = 'active', plan_started_at = ?, expires_at = ?, updated_at = ?
+             WHERE id = ?`
+          ).run(startedIso, newExpiresIso, nowIso, userId);
+          message = `Coupon applied! +${benefit.days} free days added to your account.`;
         }
 
+        db.prepare(
+          `UPDATE coupons SET uses_count = uses_count + 1, last_used_at = ? WHERE id = ?`
+        ).run(nowIso, coupon.id);
+
+        db.prepare(
+          `INSERT INTO coupon_redemptions (coupon_id, user_id, benefit_type, granted_days, redeemed_at)
+           VALUES (?, ?, ?, ?, ?)`
+        ).run(coupon.id, userId, benefit.type, benefit.days, nowIso);
+
         addAudit(
-          userId ? `user:${userId}` : 'guest',
-          'redeem_dev_code',
-          devCode.code_hint,
-          devCode.label
+          `user:${userId}`,
+          'coupon_redeem',
+          coupon.code,
+          `${user.email} -> ${benefit.label}`
         );
 
         return {
-          devCode: {
-            id: devCode.id,
-            label: devCode.label,
-            codeHint: devCode.code_hint,
-          },
+          message,
+          coupon: formatCouponRow(db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(coupon.id)),
+          userRow: getUserJoinedById(userId),
         };
       });
     },
@@ -535,12 +682,13 @@ export function createDatabase(config) {
       });
     },
 
-    activateEmailDirectly({ email, durationDays, note = '' }) {
+    activateEmailDirectly({ email, durationDays, isLifetime = false, note = '' }) {
       const normEmail = normalizeEmail(email);
       if (!normEmail) {
         return { error: 'Please enter a valid email address.', status: 400 };
       }
 
+      const lifetimeFlag = Boolean(isLifetime);
       const days =
         Number(durationDays) > 0 && Number(durationDays) <= 3650
           ? Number(durationDays)
@@ -552,28 +700,38 @@ export function createDatabase(config) {
         const user = db.prepare(`SELECT * FROM users WHERE email = ?`).get(normEmail);
 
         if (user) {
-          const existingExpiryMs = user.expires_at ? Date.parse(user.expires_at) : 0;
-          const baseMs =
-            user.plan_status === 'active' &&
-            Number.isFinite(existingExpiryMs) &&
-            existingExpiryMs > nowMs
-              ? existingExpiryMs
-              : nowMs;
-          const newExpiresIso = new Date(baseMs + days * DAY_MS).toISOString();
-          const startedIso =
-            user.plan_status === 'active' &&
-            Number.isFinite(existingExpiryMs) &&
-            existingExpiryMs > nowMs
-              ? user.plan_started_at || nowIso
-              : nowIso;
+          if (lifetimeFlag) {
+            db.prepare(
+              `UPDATE users
+               SET is_lifetime = 1, plan_status = 'lifetime', plan_started_at = COALESCE(plan_started_at, ?), updated_at = ?
+               WHERE id = ?`
+            ).run(nowIso, nowIso, user.id);
+            addAudit('admin', 'activate_lifetime', normEmail, safeText(note, 100));
+          } else {
+            const existingExpiryMs = user.expires_at ? Date.parse(user.expires_at) : 0;
+            const baseMs =
+              user.plan_status === 'active' &&
+              Number.isFinite(existingExpiryMs) &&
+              existingExpiryMs > nowMs
+                ? existingExpiryMs
+                : nowMs;
+            const newExpiresIso = new Date(baseMs + days * DAY_MS).toISOString();
+            const startedIso =
+              user.plan_status === 'active' &&
+              Number.isFinite(existingExpiryMs) &&
+              existingExpiryMs > nowMs
+                ? user.plan_started_at || nowIso
+                : nowIso;
 
-          db.prepare(
-            `UPDATE users
-             SET plan_status = 'active', plan_started_at = ?, expires_at = ?, updated_at = ?
-             WHERE id = ?`
-          ).run(startedIso, newExpiresIso, nowIso, user.id);
+            db.prepare(
+              `UPDATE users
+               SET plan_status = 'active', plan_started_at = ?, expires_at = ?, updated_at = ?
+               WHERE id = ?`
+            ).run(startedIso, newExpiresIso, nowIso, user.id);
 
-          addAudit('admin', 'activate_email', normEmail, `+${days} days (${safeText(note, 100)})`);
+            addAudit('admin', 'activate_email', normEmail, `+${days} days (${safeText(note, 100)})`);
+          }
+
           return {
             mode: 'activated_user',
             user: computeUserEntitlement(getUserJoinedById(user.id)).user,
@@ -581,19 +739,26 @@ export function createDatabase(config) {
         }
 
         db.prepare(
-          `INSERT INTO preapproved_emails (email, duration_days, note, created_at)
-           VALUES (?, ?, ?, ?)
+          `INSERT INTO preapproved_emails (email, duration_days, is_lifetime, note, created_at)
+           VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(email) DO UPDATE SET
              duration_days = excluded.duration_days,
+             is_lifetime = excluded.is_lifetime,
              note = excluded.note,
              created_at = excluded.created_at`
-        ).run(normEmail, days, safeText(note, 160), nowIso);
+        ).run(normEmail, days, lifetimeFlag ? 1 : 0, safeText(note, 160), nowIso);
 
-        addAudit('admin', 'preapprove_email', normEmail, `${days} days waiting signup`);
+        addAudit(
+          'admin',
+          'preapprove_email',
+          normEmail,
+          lifetimeFlag ? 'Lifetime waiting signup' : `${days} days waiting signup`
+        );
         return {
           mode: 'preapproved_email',
           email: normEmail,
-          durationDays: days,
+          durationDays: lifetimeFlag ? null : days,
+          isLifetime: lifetimeFlag,
         };
       });
     },
@@ -612,7 +777,7 @@ export function createDatabase(config) {
         if (user) {
           db.prepare(
             `UPDATE users
-             SET plan_status = 'revoked', expires_at = NULL, is_dev = 0, dev_code_id = NULL, dev_code_hint = NULL, updated_at = ?
+             SET plan_status = 'revoked', expires_at = NULL, is_lifetime = 0, is_dev = 0, dev_code_id = NULL, dev_code_hint = NULL, updated_at = ?
              WHERE id = ?`
           ).run(nowIso, user.id);
           changed = true;
@@ -630,60 +795,72 @@ export function createDatabase(config) {
       });
     },
 
-    createDevCode({ label, customCode }) {
-      const cleanLabel = safeText(label, 60) || 'Developer Testing Code';
-      const normalized = normalizeDevCode(customCode);
-      if (!normalized) {
-        return { error: 'Developer code must be 6-48 uppercase letters, digits, - or _.', status: 400 };
+    createCoupon({ customCode, label, benefitType, maxUses }) {
+      const benefit = COUPON_BENEFITS[benefitType];
+      if (!benefit) {
+        return { error: 'Benefit type must be lifetime, days_30, or days_365.', status: 400 };
       }
 
-      const codeHash = hashDevCode(normalized);
-      const codeHint = maskDevCode(normalized);
+      const normalized = normalizeCouponCode(customCode);
+      if (!normalized) {
+        return {
+          error: 'Coupon code must be 4-40 uppercase letters, numbers, - or _.',
+          status: 400,
+        };
+      }
+
+      let parsedMaxUses = null;
+      if (maxUses !== undefined && maxUses !== null && String(maxUses).trim() !== '') {
+        const n = Number(maxUses);
+        if (!Number.isInteger(n) || n <= 0 || n > 1000000) {
+          return { error: 'Max uses must be a positive whole number or blank for unlimited.', status: 400 };
+        }
+        parsedMaxUses = n;
+      }
+
+      const cleanLabel = safeText(label, 60) || benefit.label;
       const nowIso = new Date().toISOString();
 
       return withTransaction(() => {
-        const dup = db.prepare(`SELECT id FROM dev_codes WHERE code_hash = ?`).get(codeHash);
+        const dup = db.prepare(`SELECT id FROM coupons WHERE code = ?`).get(normalized);
         if (dup) {
-          return { error: 'That developer code already exists.', status: 409 };
+          return { error: `Coupon "${normalized}" already exists.`, status: 409 };
         }
 
         const info = db
           .prepare(
-            `INSERT INTO dev_codes (label, code_hint, code_hash, is_active, uses_count, created_at)
-             VALUES (?, ?, ?, 1, 0, ?)`
+            `INSERT INTO coupons (code, label, benefit_type, max_uses, uses_count, is_active, created_at)
+             VALUES (?, ?, ?, ?, 0, 1, ?)`
           )
-          .run(cleanLabel, codeHint, codeHash, nowIso);
+          .run(normalized, cleanLabel, benefit.type, parsedMaxUses, nowIso);
 
-        const row = this.getDevCodeById(Number(info.lastInsertRowid));
-        addAudit('admin', 'dev_code_create', codeHint, cleanLabel);
-        return { code: normalized, devCode: row };
+        const row = db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(Number(info.lastInsertRowid));
+        addAudit(
+          'admin',
+          'coupon_create',
+          normalized,
+          `${benefit.label}${parsedMaxUses ? ` (max ${parsedMaxUses} uses)` : ' (unlimited)'}`
+        );
+        return { coupon: formatCouponRow(row, []) };
       });
     },
 
-    toggleDevCode({ id, isActive }) {
-      const codeId = Number(id);
-      if (!Number.isInteger(codeId) || codeId <= 0) {
-        return { error: 'Invalid developer code ID.', status: 400 };
+    toggleCoupon({ id, isActive }) {
+      const couponId = Number(id);
+      if (!Number.isInteger(couponId) || couponId <= 0) {
+        return { error: 'Invalid coupon ID.', status: 400 };
       }
 
       return withTransaction(() => {
-        const row = db.prepare(`SELECT * FROM dev_codes WHERE id = ?`).get(codeId);
+        const row = db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(couponId);
         if (!row) {
-          return { error: 'Developer code not found.', status: 404 };
+          return { error: 'Coupon not found.', status: 404 };
         }
         const nextVal = isActive ? 1 : 0;
-        db.prepare(`UPDATE dev_codes SET is_active = ? WHERE id = ?`).run(nextVal, codeId);
-        addAudit('admin', nextVal ? 'dev_code_enable' : 'dev_code_disable', row.code_hint, row.label);
+        db.prepare(`UPDATE coupons SET is_active = ? WHERE id = ?`).run(nextVal, couponId);
+        addAudit('admin', nextVal ? 'coupon_enable' : 'coupon_disable', row.code, row.label);
         return {
-          devCode: {
-            id: row.id,
-            label: row.label,
-            codeHint: row.code_hint,
-            isActive: Boolean(nextVal),
-            usesCount: row.uses_count,
-            lastUsedAt: row.last_used_at,
-            createdAt: row.created_at,
-          },
+          coupon: formatCouponRow(db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(couponId)),
         };
       });
     },
@@ -712,17 +889,40 @@ export function createDatabase(config) {
         .all();
 
       const preapprovedEmails = db
-        .prepare(`SELECT email, duration_days AS durationDays, note, created_at AS createdAt FROM preapproved_emails ORDER BY created_at DESC`)
-        .all();
-
-      const devCodes = db
         .prepare(
-          `SELECT id, label, code_hint AS codeHint, is_active AS isActive, uses_count AS usesCount, last_used_at AS lastUsedAt, created_at AS createdAt
-           FROM dev_codes
-           ORDER BY id DESC`
+          `SELECT email, duration_days AS durationDays, is_lifetime AS isLifetime, note, created_at AS createdAt
+           FROM preapproved_emails
+           ORDER BY created_at DESC`
         )
         .all()
-        .map((c) => ({ ...c, isActive: Boolean(c.isActive) }));
+        .map((r) => ({ ...r, isLifetime: Boolean(r.isLifetime) }));
+
+      const couponRows = db.prepare(`SELECT * FROM coupons ORDER BY id DESC`).all();
+      const redemptionRows = db
+        .prepare(
+          `SELECT r.coupon_id, r.redeemed_at, r.benefit_type, r.granted_days, u.email AS user_email, u.name AS user_name
+           FROM coupon_redemptions r
+           JOIN users u ON u.id = r.user_id
+           ORDER BY r.id DESC
+           LIMIT 1000`
+        )
+        .all();
+
+      const redemptionsByCoupon = new Map();
+      for (const r of redemptionRows) {
+        if (!redemptionsByCoupon.has(r.coupon_id)) {
+          redemptionsByCoupon.set(r.coupon_id, []);
+        }
+        redemptionsByCoupon.get(r.coupon_id).push({
+          userEmail: r.user_email,
+          userName: r.user_name || '',
+          redeemedAt: r.redeemed_at,
+        });
+      }
+
+      const coupons = couponRows.map((c) =>
+        formatCouponRow(c, redemptionsByCoupon.get(c.id) || [])
+      );
 
       const auditLogs = db
         .prepare(
@@ -743,11 +943,15 @@ export function createDatabase(config) {
 
       const stats = {
         totalUsers: users.length,
-        activeUsers: users.filter((u) => u.effectiveStatus === 'active').length,
+        activeUsers: users.filter(
+          (u) => u.effectiveStatus === 'active' || u.effectiveStatus === 'lifetime'
+        ).length,
+        lifetimeUsers: users.filter((u) => u.effectiveStatus === 'lifetime').length,
         pendingPayments: paymentRows.filter((p) => p.status === 'pending').length,
         totalApprovedInr: Number(approvedStats?.totalInr || 0),
         totalApprovedCount: Number(approvedStats?.countApproved || 0),
-        activeDevCodes: devCodes.filter((d) => d.isActive).length,
+        activeCoupons: coupons.filter((c) => c.isActive).length,
+        totalCouponRedemptions: redemptionRows.length,
         preapprovedCount: preapprovedEmails.length,
       };
 
@@ -756,7 +960,7 @@ export function createDatabase(config) {
         payments: paymentRows.map(formatPaymentRow),
         users,
         preapprovedEmails,
-        devCodes,
+        coupons,
         auditLogs,
       };
     },

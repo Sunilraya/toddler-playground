@@ -106,8 +106,8 @@ cp server/.env.example server/.env
 Edit `/opt/toddler-playground/server/.env` and set real secrets:
 - Generate `SESSION_SECRET` with: `openssl rand -hex 32`
 - Set a strong `ADMIN_PASSWORD` (used to log in at `https://kids.careersprintlabs.com/admin`)
-- Set your private `DEV_ACCESS_CODE` (for QA/developer testing)
-- Verify `UPI_ID=sunilraya19-1@okicici`, `UPI_PAYEE_NAME=Sunil Raya`, `PLAN_PRICE_INR=99`, `PLAN_DURATION_DAYS=30`
+- Optional: set `DEV_ACCESS_CODE` to auto-seed an initial Lifetime Coupon on first boot (all coupons for +30d, +1y, and Lifetime can also be created/disabled directly in `/admin`)
+- Verify `UPI_ID=9027717308@kotak`, `UPI_PAYEE_NAME="Career Sprint Labs IT Solutions Private Limited"`, `PLAN_PRICE_INR=99`, `PLAN_DURATION_DAYS=30`
 
 Set secure permissions so `www-data` can read `.env` and write SQLite data:
 ```bash

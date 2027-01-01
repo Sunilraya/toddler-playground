@@ -86,8 +86,10 @@ export function loadServerConfig(overrides = {}) {
     sessionSecret,
     adminPassword: String(merged.ADMIN_PASSWORD || '').trim(),
     devAccessCode: String(merged.DEV_ACCESS_CODE || '').trim(),
-    upiId: String(merged.UPI_ID || 'sunilraya19-1@okicici').trim(),
-    upiPayeeName: String(merged.UPI_PAYEE_NAME || 'Sunil Raya').trim(),
+    upiId: String(merged.UPI_ID || '9027717308@kotak').trim(),
+    upiPayeeName: String(
+      merged.UPI_PAYEE_NAME || 'Career Sprint Labs IT Solutions Private Limited'
+    ).trim(),
     planPriceInr: Number.isFinite(priceNum) && priceNum > 0 ? priceNum : 99,
     planDurationDays: Number.isFinite(durationNum) && durationNum > 0 ? durationNum : 30,
     sessionTtlDays: Number.isFinite(ttlNum) && ttlNum > 0 ? ttlNum : 35,

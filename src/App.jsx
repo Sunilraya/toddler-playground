@@ -11,7 +11,8 @@ import {
 } from './data/gamesRegistry.js'
 import { DEFAULT_WORDS } from './data/defaultWords.js'
 import HomePage from './components/HomePage.jsx'
-import AccessModal from './components/AccessModal.jsx'
+import UnlockPage from './components/UnlockPage.jsx'
+import ParentGateDialog from './components/ParentGateDialog.jsx'
 import AdminPortal from './components/AdminPortal.jsx'
 import ParticleCanvas from './components/ParticleCanvas.jsx'
 import StartOverlay from './components/StartOverlay.jsx'
@@ -77,20 +78,31 @@ export default function App() {
 
   const [activeGameId, setActiveGameId] = useState(null)
   const [settingsModal, setSettingsModal] = useState(null)
-  const [accessModal, setAccessModal] = useState(null)
+  const [pendingGate, setPendingGate] = useState(null) // { method, gameTitle, gameId }
+  const [unlockTarget, setUnlockTarget] = useState({ method: 'upi', gameTitle: null, gameId: null })
+
   const checkAdminLocation = () => {
     if (typeof window === 'undefined') return false
     const cleanPath = window.location.pathname.replace(/\/+$/, '')
     const cleanHash = window.location.hash.replace(/\/+$/, '').toLowerCase()
     return cleanPath === '/admin' || cleanHash === '#admin' || cleanHash === '#/admin'
   }
+  const checkUnlockLocation = () => {
+    if (typeof window === 'undefined') return false
+    const cleanPath = window.location.pathname.replace(/\/+$/, '')
+    const cleanHash = window.location.hash.replace(/\/+$/, '').toLowerCase()
+    return cleanPath === '/unlock' || cleanHash === '#unlock' || cleanHash === '#/unlock'
+  }
+
   const [isAdminRoute, setIsAdminRoute] = useState(checkAdminLocation)
+  const [isUnlockRoute, setIsUnlockRoute] = useState(checkUnlockLocation)
 
   const auth = useAuth()
 
   useEffect(() => {
     const syncRoute = () => {
       setIsAdminRoute(checkAdminLocation())
+      setIsUnlockRoute(checkUnlockLocation())
     }
     window.addEventListener('popstate', syncRoute)
     window.addEventListener('hashchange', syncRoute)
@@ -101,19 +113,32 @@ export default function App() {
   }, [])
 
   const openAdminPortal = useCallback(() => {
+    setIsUnlockRoute(false)
     setIsAdminRoute(true)
     if (typeof window !== 'undefined' && window.location.pathname !== '/admin') {
       window.history.pushState(null, '', '/admin')
     }
   }, [])
 
-  const closeAdminPortal = useCallback(() => {
+  const navigateHomeFromSubpage = useCallback(() => {
     setIsAdminRoute(false)
+    setIsUnlockRoute(false)
     if (typeof window !== 'undefined') {
       window.history.pushState(null, '', '/')
     }
     auth.refreshAuth()
   }, [auth])
+
+  const enterUnlockPage = useCallback((method = 'upi', gameTitle = null, gameId = null) => {
+    setSettingsModal(null)
+    setPendingGate(null)
+    setUnlockTarget({ method, gameTitle, gameId })
+    setIsAdminRoute(false)
+    setIsUnlockRoute(true)
+    if (typeof window !== 'undefined' && window.location.pathname !== '/unlock') {
+      window.history.pushState(null, '', '/unlock')
+    }
+  }, [])
   const [isTouchDevice, setIsTouchDevice] = useState(() => {
     if (typeof window === 'undefined') return false
     return (
@@ -169,41 +194,47 @@ export default function App() {
     })
 
   const isParentOpen = Boolean(settingsModal)
-  const isAccessOpen = Boolean(accessModal)
-  const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen && !isAccessOpen
+  const isGateOpen = Boolean(pendingGate)
+  const isSubpage = isAdminRoute || isUnlockRoute
+  const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen && !isGateOpen && !isSubpage
 
   const sleepy = useSleepyMoon({
     timerMinutes: sleepyTimerMinutes,
-    isActivePlay: (isActivePlay || !isInGame) && !isParentOpen && !isAccessOpen,
+    isActivePlay: (isActivePlay || !isInGame) && !isParentOpen && !isGateOpen && !isSubpage,
   })
 
   const isModeActive = isActivePlay && !sleepy.isSleepy
 
-  const openAccessModal = useCallback(
-    (initialTab = 'upgrade', targetGameTitle = null, requireParentGate = false, targetGameId = null) => {
-      setAccessModal({
-        initialTab,
-        targetGameTitle,
-        targetGameId,
-        requireParentGate,
-      })
+  const openUnlock = useCallback(
+    (method = 'upi', gameTitle = null, gameId = null, requireParentGate = false) => {
+      const gateSolved =
+        typeof window !== 'undefined' && sessionStorage.getItem('kids-parent-gate-ok') === '1'
+      if (requireParentGate && !gateSolved) {
+        setPendingGate({ method, gameTitle, gameId })
+        return
+      }
+      enterUnlockPage(method, gameTitle, gameId)
     },
-    []
+    [enterUnlockPage]
   )
 
   const handlePlayGame = useCallback(
     async (gameId, bypassLockCheck = false) => {
       const meta = GAMES_MAP[gameId]
       if (!bypassLockCheck && !meta?.isFree && !auth.hasFullAccess) {
-        openAccessModal('upgrade', meta?.title || 'Premium Game', true, gameId)
+        openUnlock('upi', meta?.title || 'Game', gameId, true)
         return
+      }
+      setIsUnlockRoute(false)
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.pushState(null, '', '/')
       }
       setActiveGameId(gameId)
       setSettingsModal(null)
-      setAccessModal(null)
+      setPendingGate(null)
       await enterPlayground()
     },
-    [auth.hasFullAccess, enterPlayground, openAccessModal]
+    [auth.hasFullAccess, enterPlayground, openUnlock]
   )
 
   const handleGoHome = useCallback(async () => {
@@ -272,11 +303,26 @@ export default function App() {
   const modalGameSettings = modalGameId ? gameSettingsMap[modalGameId] : null
 
   if (isAdminRoute) {
-    return <AdminPortal onBackHome={closeAdminPortal} />
+    return <AdminPortal onBackHome={navigateHomeFromSubpage} />
   }
 
-  const accountSummaryLabel = auth.isDev
-    ? '🛠 Dev Access Active'
+  if (isUnlockRoute) {
+    return (
+      <UnlockPage
+        initialMethod={unlockTarget.method}
+        targetGameTitle={unlockTarget.gameTitle}
+        onBackHome={navigateHomeFromSubpage}
+        onPlayTargetGame={
+          unlockTarget.gameId
+            ? () => handlePlayGame(unlockTarget.gameId, true)
+            : navigateHomeFromSubpage
+        }
+      />
+    )
+  }
+
+  const accountSummaryLabel = auth.isLifetime
+    ? '🌟 Lifetime Access'
     : auth.hasFullAccess
       ? `⭐ Pass (${auth.user?.daysRemaining || 30}d left)`
       : auth.authenticated
@@ -293,7 +339,7 @@ export default function App() {
           sleepyTimerMinutes={sleepyTimerMinutes}
           sleepyRemainingSeconds={sleepy.remainingSeconds}
           hasFullAccess={auth.hasFullAccess}
-          isDev={auth.isDev}
+          isLifetime={auth.isLifetime}
           authenticated={auth.authenticated}
           user={auth.user}
           latestPayment={auth.latestPayment}
@@ -301,9 +347,7 @@ export default function App() {
           onPlayGame={handlePlayGame}
           onOpenGameSettings={(gameId) => setSettingsModal({ gameId })}
           onOpenSleepySettings={() => setSettingsModal({ gameId: null })}
-          onOpenAccessModal={(tab, title, requireGate) =>
-            openAccessModal(tab, title, requireGate, null)
-          }
+          onOpenUnlock={openUnlock}
           onOpenAdmin={openAdminPortal}
         />
       )}
@@ -490,26 +534,21 @@ export default function App() {
           isFullscreen={isFullscreen}
           onExitFullscreen={exitFullscreen}
           accountSummary={accountSummaryLabel}
-          onOpenAccessModal={() =>
-            openAccessModal(auth.hasFullAccess ? 'auth' : 'upgrade', null, false, null)
-          }
+          onOpenAccessModal={() => openUnlock('upi', null, null, false)}
           onClose={() => setSettingsModal(null)}
         />
       )}
 
-      <AccessModal
-        isOpen={isAccessOpen}
-        initialTab={accessModal?.initialTab || 'upgrade'}
-        targetGameTitle={accessModal?.targetGameTitle || null}
-        requireParentGate={Boolean(accessModal?.requireParentGate)}
-        onClose={() => setAccessModal(null)}
-        onUnlocked={() => {
-          const pendingGameId = accessModal?.targetGameId
-          setAccessModal(null)
-          if (pendingGameId) {
-            handlePlayGame(pendingGameId, true)
+      <ParentGateDialog
+        isOpen={isGateOpen}
+        gameTitle={pendingGate?.gameTitle}
+        priceInr={auth.config.planPriceInr}
+        onPassed={() => {
+          if (pendingGate) {
+            enterUnlockPage(pendingGate.method, pendingGate.gameTitle, pendingGate.gameId)
           }
         }}
+        onClose={() => setPendingGate(null)}
       />
     </div>
   )

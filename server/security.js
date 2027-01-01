@@ -171,7 +171,13 @@ export function normalizeUtr(raw) {
 
 export function normalizeDevCode(raw) {
   const clean = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
-  if (!/^[A-Z0-9_-]{6,48}$/.test(clean)) return null;
+  if (!/^[A-Z0-9_-]{4,48}$/.test(clean)) return null;
+  return clean;
+}
+
+export function normalizeCouponCode(raw) {
+  const clean = String(raw || '').trim().replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z0-9_-]{4,40}$/.test(clean)) return null;
   return clean;
 }
 

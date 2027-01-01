@@ -41,13 +41,19 @@ function formatDateTime(iso) {
   }
 }
 
+const COUPON_TYPE_OPTIONS = [
+  { id: 'days_30', label: '+30 Days Free', icon: '📅' },
+  { id: 'days_365', label: '+1 Year Free', icon: '🗓️' },
+  { id: 'lifetime', label: 'All-Time Lifetime', icon: '🌟' },
+]
+
 export default function AdminPortal({ onBackHome }) {
   const [checkingSession, setCheckingSession] = useState(true)
   const [isAdmin, setIsAdmin] = useState(false)
   const [configured, setConfigured] = useState(true)
   const [adminPassword, setAdminPassword] = useState('')
 
-  const [tab, setTab] = useState('payments') // payments | users | devcodes | audit
+  const [tab, setTab] = useState('payments') // payments | coupons | users | audit
   const [paymentFilter, setPaymentFilter] = useState('pending') // pending | all
   const [userSearch, setUserSearch] = useState('')
 
@@ -58,13 +64,15 @@ export default function AdminPortal({ onBackHome }) {
 
   // Direct email activation form
   const [directEmail, setDirectEmail] = useState('')
-  const [directDays, setDirectDays] = useState('30')
+  const [directGrantType, setDirectGrantType] = useState('30') // '30' | '365' | 'lifetime'
   const [directNote, setDirectNote] = useState('')
 
-  // Dev code creation form
-  const [devLabel, setDevLabel] = useState('QA Tester')
-  const [devCustomCode, setDevCustomCode] = useState('')
-  const [newlyCreatedCode, setNewlyCreatedCode] = useState('')
+  // Coupon creation form
+  const [couponBenefitType, setCouponBenefitType] = useState('days_30')
+  const [couponCodeInput, setCouponCodeInput] = useState('')
+  const [couponLabel, setCouponLabel] = useState('')
+  const [couponMaxUses, setCouponMaxUses] = useState('')
+  const [newlyCreatedCoupon, setNewlyCreatedCoupon] = useState(null)
 
   const loadOverview = useCallback(async () => {
     const data = await adminFetch('/api/admin/overview')
@@ -160,7 +168,7 @@ export default function AdminPortal({ onBackHome }) {
   const handleRejectPayment = async (paymentId) => {
     const reason = window.prompt(
       'Optional rejection note shown to user:',
-      'UTR could not be matched in UPI statement'
+      'UTR could not be matched in Kotak company statement'
     )
     if (reason === null) return
     setErrorMsg('')
@@ -186,11 +194,14 @@ export default function AdminPortal({ onBackHome }) {
     setNoticeMsg('')
     setBusy(true)
     try {
+      const isLifetime = directGrantType === 'lifetime'
+      const durationDays = isLifetime ? 30 : Number(directGrantType) || 30
       const res = await adminFetch('/api/admin/users/activate', {
         method: 'POST',
         body: JSON.stringify({
           email: directEmail,
-          durationDays: Number(directDays) || 30,
+          durationDays,
+          isLifetime,
           note: directNote,
         }),
       })
@@ -199,11 +210,15 @@ export default function AdminPortal({ onBackHome }) {
       setDirectNote('')
       if (res.mode === 'preapproved_email') {
         setNoticeMsg(
-          `Pre-approved ${res.email} for ${res.durationDays} days. It will activate the moment they sign up with this email!`
+          res.isLifetime
+            ? `Pre-approved ${res.email} for Lifetime Access (activates automatically on signup).`
+            : `Pre-approved ${res.email} for +${res.durationDays} days (activates automatically on signup).`
         )
       } else {
         setNoticeMsg(
-          `Activated ${res.user?.email} (${res.user?.daysRemaining} days remaining).`
+          res.user?.isLifetime
+            ? `Activated ${res.user.email} for All-Time Lifetime Access!`
+            : `Activated ${res.user?.email} (${res.user?.daysRemaining} days remaining).`
         )
       }
     } catch (err) {
@@ -213,17 +228,26 @@ export default function AdminPortal({ onBackHome }) {
     }
   }
 
-  const handleQuickExtend = async (email, days = 30) => {
+  const handleQuickGrant = async (email, days, isLifetime = false) => {
     setErrorMsg('')
     setNoticeMsg('')
     setBusy(true)
     try {
       const res = await adminFetch('/api/admin/users/activate', {
         method: 'POST',
-        body: JSON.stringify({ email, durationDays: days, note: 'Quick admin extension' }),
+        body: JSON.stringify({
+          email,
+          durationDays: days,
+          isLifetime,
+          note: isLifetime ? 'Admin Lifetime Grant' : `Quick admin +${days}d grant`,
+        }),
       })
       await loadOverview()
-      setNoticeMsg(`Extended ${res.user?.email || email} by +${days} days.`)
+      setNoticeMsg(
+        isLifetime
+          ? `Granted All-Time Lifetime Access to ${email}.`
+          : `Extended ${res.user?.email || email} by +${days} days.`
+      )
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -250,24 +274,28 @@ export default function AdminPortal({ onBackHome }) {
     }
   }
 
-  const handleCreateDevCode = async (e) => {
+  const handleCreateCoupon = async (e) => {
     e.preventDefault()
     setErrorMsg('')
     setNoticeMsg('')
-    setNewlyCreatedCode('')
+    setNewlyCreatedCoupon(null)
     setBusy(true)
     try {
-      const res = await adminFetch('/api/admin/dev-codes/create', {
+      const res = await adminFetch('/api/admin/coupons/create', {
         method: 'POST',
         body: JSON.stringify({
-          label: devLabel || 'Developer Testing Code',
-          customCode: devCustomCode.trim() || undefined,
+          benefitType: couponBenefitType,
+          customCode: couponCodeInput.trim() || undefined,
+          label: couponLabel.trim() || undefined,
+          maxUses: couponMaxUses.trim() === '' ? null : Number(couponMaxUses),
         }),
       })
-      setNewlyCreatedCode(res.code)
-      setDevCustomCode('')
+      setNewlyCreatedCoupon(res.coupon)
+      setCouponCodeInput('')
+      setCouponLabel('')
+      setCouponMaxUses('')
       await loadOverview()
-      setNoticeMsg('Developer code created! Copy it now before closing this banner.')
+      setNoticeMsg(`Coupon "${res.coupon.code}" created!`)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -275,17 +303,21 @@ export default function AdminPortal({ onBackHome }) {
     }
   }
 
-  const handleToggleDevCode = async (id, nextActive) => {
+  const handleToggleCoupon = async (id, nextActive) => {
     setErrorMsg('')
     setNoticeMsg('')
     setBusy(true)
     try {
-      await adminFetch('/api/admin/dev-codes/toggle', {
+      await adminFetch('/api/admin/coupons/toggle', {
         method: 'POST',
         body: JSON.stringify({ id, isActive: nextActive }),
       })
       await loadOverview()
-      setNoticeMsg(nextActive ? 'Developer code enabled.' : 'Developer code disabled.')
+      setNoticeMsg(
+        nextActive
+          ? 'Coupon enabled for new redemptions.'
+          : 'Coupon disabled. (Users who already redeemed it keep their earned access.)'
+      )
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -306,8 +338,7 @@ export default function AdminPortal({ onBackHome }) {
     const q = userSearch.trim().toLowerCase()
     if (!q) return list
     return list.filter(
-      (u) =>
-        u.email.toLowerCase().includes(q) || (u.name && u.name.toLowerCase().includes(q))
+      (u) => u.email.toLowerCase().includes(q) || (u.name && u.name.toLowerCase().includes(q))
     )
   }, [overview?.users, userSearch])
 
@@ -327,7 +358,7 @@ export default function AdminPortal({ onBackHome }) {
         <div className="admin-login-card">
           <div className="admin-login-top">
             <h1>🔐 Admin Portal</h1>
-            <p>Toddler Learning Playground • Payment Verification & Access Manager</p>
+            <p>Career Sprint Labs IT Solutions Pvt Ltd • Payment & Coupon Manager</p>
           </div>
 
           {!configured && (
@@ -369,8 +400,8 @@ export default function AdminPortal({ onBackHome }) {
       <div className="admin-container">
         <header className="admin-header">
           <div>
-            <h1>💳 Payment & Access Admin</h1>
-            <p>Verify ₹99 UPI UTRs, activate parent emails for 30 days, and manage dev codes</p>
+            <h1>💳 Payment & Coupon Admin</h1>
+            <p>Verify ₹99 UPI UTRs, create & disable access coupons, and activate emails</p>
           </div>
           <div className="admin-header-actions">
             <button type="button" className="parent-pill-btn" onClick={handleRefresh} disabled={busy}>
@@ -391,15 +422,15 @@ export default function AdminPortal({ onBackHome }) {
             <strong>{stats.pendingPayments ?? 0}</strong>
           </div>
           <div className="admin-stat-card">
-            <span>Active Paid Users</span>
+            <span>Active + Lifetime Users</span>
             <strong>{stats.activeUsers ?? 0}</strong>
           </div>
           <div className="admin-stat-card">
-            <span>Pre-Approved</span>
-            <strong>{stats.preapprovedCount ?? 0}</strong>
+            <span>Active Coupons</span>
+            <strong>{stats.activeCoupons ?? 0}</strong>
           </div>
           <div className="admin-stat-card">
-            <span>Approved Total</span>
+            <span>Approved UPI Total</span>
             <strong>₹{stats.totalApprovedInr ?? 0}</strong>
           </div>
         </section>
@@ -417,17 +448,17 @@ export default function AdminPortal({ onBackHome }) {
           </button>
           <button
             type="button"
+            className={`admin-tab-btn ${tab === 'coupons' ? 'active' : ''}`}
+            onClick={() => setTab('coupons')}
+          >
+            🎟️ Coupons ({(overview?.coupons || []).length})
+          </button>
+          <button
+            type="button"
             className={`admin-tab-btn ${tab === 'users' ? 'active' : ''}`}
             onClick={() => setTab('users')}
           >
             Activate Email / Users ({stats.totalUsers ?? 0})
-          </button>
-          <button
-            type="button"
-            className={`admin-tab-btn ${tab === 'devcodes' ? 'active' : ''}`}
-            onClick={() => setTab('devcodes')}
-          >
-            Developer Codes ({stats.activeDevCodes ?? 0})
           </button>
           <button
             type="button"
@@ -461,7 +492,10 @@ export default function AdminPortal({ onBackHome }) {
             </div>
 
             {filteredPayments.length === 0 ? (
-              <p className="admin-empty">No {paymentFilter === 'pending' ? 'pending ' : ''}UPI verification requests right now.</p>
+              <p className="admin-empty">
+                No {paymentFilter === 'pending' ? 'pending ' : ''}UPI verification requests right
+                now.
+              </p>
             ) : (
               <div className="admin-list">
                 {filteredPayments.map((p) => (
@@ -509,13 +543,172 @@ export default function AdminPortal({ onBackHome }) {
           </section>
         )}
 
+        {tab === 'coupons' && (
+          <div className="admin-stack">
+            <section className="admin-card">
+              <h2>Create New Coupon Code</h2>
+              <p className="admin-card-sub">
+                Choose the access duration, enter a custom code (or leave blank to auto-generate),
+                and optionally cap total redemptions. Each parent email can redeem a coupon once.
+              </p>
+
+              <div className="admin-grant-pills">
+                {COUPON_TYPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`parent-pill-btn ${couponBenefitType === opt.id ? 'active' : ''}`}
+                    onClick={() => setCouponBenefitType(opt.id)}
+                  >
+                    {opt.icon} {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <form className="admin-inline-form" onSubmit={handleCreateCoupon}>
+                <input
+                  type="text"
+                  value={couponCodeInput}
+                  onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Code (e.g. WELCOME30, blank = auto)"
+                />
+                <input
+                  type="text"
+                  value={couponLabel}
+                  onChange={(e) => setCouponLabel(e.target.value)}
+                  placeholder="Label / Note (e.g. School Promo)"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={couponMaxUses}
+                  onChange={(e) => setCouponMaxUses(e.target.value)}
+                  placeholder="Max uses (blank = ∞)"
+                  style={{ maxWidth: 165 }}
+                />
+                <button type="submit" className="admin-btn-approve" disabled={busy}>
+                  Create Coupon
+                </button>
+              </form>
+
+              {newlyCreatedCoupon && (
+                <div className="admin-new-code-banner">
+                  <div>
+                    <small>
+                      New {newlyCreatedCoupon.benefitLabel} coupon created — share with users:
+                    </small>
+                    <code>{newlyCreatedCoupon.code}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="access-copy-btn"
+                    onClick={() => navigator.clipboard?.writeText(newlyCreatedCoupon.code)}
+                  >
+                    Copy Coupon
+                  </button>
+                </div>
+              )}
+            </section>
+
+            <section className="admin-card">
+              <h2>All Coupons & Redemption Tracking</h2>
+              {(overview?.coupons || []).length === 0 ? (
+                <p className="admin-empty">No coupons created yet. Create your first coupon above!</p>
+              ) : (
+                <div className="admin-list">
+                  {overview.coupons.map((c) => (
+                    <article key={c.id} className="admin-row-card">
+                      <div className="admin-row-main">
+                        <div className="admin-row-title">
+                          <code className="admin-utr-code">{c.code}</code>
+                          <strong>{c.label}</strong>
+                          <span className="admin-status-pill status-lifetime">{c.benefitLabel}</span>
+                          <span
+                            className={`admin-status-pill ${c.isActive ? 'status-active' : 'status-rejected'}`}
+                          >
+                            {c.isActive ? 'Active' : 'Disabled'}
+                          </span>
+                        </div>
+                        <div className="admin-row-meta">
+                          <span>
+                            Uses: <strong>{c.usesCount}</strong> /{' '}
+                            {c.maxUses == null ? 'Unlimited' : c.maxUses}
+                          </span>
+                          <span>Last used: {formatDateTime(c.lastUsedAt)}</span>
+                          <span>Created: {formatDateTime(c.createdAt)}</span>
+                        </div>
+
+                        {c.redemptions?.length > 0 && (
+                          <div className="admin-coupon-redemptions">
+                            <span>Redeemed by:</span>
+                            {c.redemptions.map((r) => (
+                              <span key={`${c.id}-${r.userEmail}`} className="admin-redemption-pill">
+                                {r.userEmail}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="access-copy-btn"
+                          onClick={() => navigator.clipboard?.writeText(c.code)}
+                        >
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          className={c.isActive ? 'admin-btn-reject' : 'admin-btn-approve'}
+                          onClick={() => handleToggleCoupon(c.id, !c.isActive)}
+                          disabled={busy}
+                        >
+                          {c.isActive ? 'Disable' : 'Enable'}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
         {tab === 'users' && (
           <div className="admin-stack">
             <section className="admin-card">
-              <h2>Activate Any Email ID Manually (30 Days)</h2>
+              <h2>Activate Any Email ID Manually</h2>
               <p className="admin-card-sub">
-                Works both for registered parents and emails not signed up yet (automatically unlocks when they register).
+                Works both for registered parents and emails not signed up yet (unlocks automatically
+                when they register).
               </p>
+
+              <div className="admin-grant-pills">
+                <button
+                  type="button"
+                  className={`parent-pill-btn ${directGrantType === '30' ? 'active' : ''}`}
+                  onClick={() => setDirectGrantType('30')}
+                >
+                  +30 Days
+                </button>
+                <button
+                  type="button"
+                  className={`parent-pill-btn ${directGrantType === '365' ? 'active' : ''}`}
+                  onClick={() => setDirectGrantType('365')}
+                >
+                  +1 Year (365d)
+                </button>
+                <button
+                  type="button"
+                  className={`parent-pill-btn ${directGrantType === 'lifetime' ? 'active' : ''}`}
+                  onClick={() => setDirectGrantType('lifetime')}
+                >
+                  🌟 All-Time Lifetime
+                </button>
+              </div>
+
               <form className="admin-inline-form" onSubmit={handleDirectActivate}>
                 <input
                   type="email"
@@ -525,19 +718,10 @@ export default function AdminPortal({ onBackHome }) {
                   placeholder="parent@example.com"
                 />
                 <input
-                  type="number"
-                  min={1}
-                  max={3650}
-                  value={directDays}
-                  onChange={(e) => setDirectDays(e.target.value)}
-                  style={{ maxWidth: 110 }}
-                  aria-label="Days"
-                />
-                <input
                   type="text"
                   value={directNote}
                   onChange={(e) => setDirectNote(e.target.value)}
-                  placeholder="Note (e.g. GPay UTR verified)"
+                  placeholder="Note (e.g. Company Kotak UPI verified)"
                 />
                 <button type="submit" className="admin-btn-approve" disabled={busy}>
                   Activate Email
@@ -555,7 +739,9 @@ export default function AdminPortal({ onBackHome }) {
                         <div className="admin-row-title">
                           <strong>{pre.email}</strong>
                           <span className="admin-status-pill status-pending">
-                            +{pre.durationDays}d on signup
+                            {pre.isLifetime
+                              ? '🌟 Lifetime on signup'
+                              : `+${pre.durationDays}d on signup`}
                           </span>
                         </div>
                         <div className="admin-row-meta">
@@ -604,24 +790,45 @@ export default function AdminPortal({ onBackHome }) {
                             {u.effectiveStatus}
                             {u.effectiveStatus === 'active' ? ` (${u.daysRemaining}d left)` : ''}
                           </span>
-                          {u.isDev && <span className="admin-status-pill status-dev">DEV</span>}
                         </div>
                         <div className="admin-row-meta">
                           {u.name && <span>Name: {u.name}</span>}
-                          {u.expiresAt && <span>Expires: {formatDateTime(u.expiresAt)}</span>}
+                          {u.expiresAt && !u.isLifetime && (
+                            <span>Expires: {formatDateTime(u.expiresAt)}</span>
+                          )}
                           <span>Joined: {formatDateTime(u.createdAt)}</span>
                         </div>
                       </div>
 
                       <div className="admin-row-actions">
-                        <button
-                          type="button"
-                          className="admin-btn-approve"
-                          onClick={() => handleQuickExtend(u.email, 30)}
-                          disabled={busy}
-                        >
-                          +30 Days
-                        </button>
+                        {!u.isLifetime && (
+                          <>
+                            <button
+                              type="button"
+                              className="admin-btn-approve"
+                              onClick={() => handleQuickGrant(u.email, 30, false)}
+                              disabled={busy}
+                            >
+                              +30d
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-btn-approve"
+                              onClick={() => handleQuickGrant(u.email, 365, false)}
+                              disabled={busy}
+                            >
+                              +1yr
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-btn-approve"
+                              onClick={() => handleQuickGrant(u.email, 30, true)}
+                              disabled={busy}
+                            >
+                              Lifetime
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           className="admin-btn-reject"
@@ -635,84 +842,6 @@ export default function AdminPortal({ onBackHome }) {
                   ))}
                 </div>
               )}
-            </section>
-          </div>
-        )}
-
-        {tab === 'devcodes' && (
-          <div className="admin-stack">
-            <section className="admin-card">
-              <h2>Generate Developer Testing Code</h2>
-              <p className="admin-card-sub">
-                Developers can enter this code in the Unlock modal (&quot;Developer Code&quot; tab) to test all 11 games without paying.
-              </p>
-
-              <form className="admin-inline-form" onSubmit={handleCreateDevCode}>
-                <input
-                  type="text"
-                  value={devLabel}
-                  onChange={(e) => setDevLabel(e.target.value)}
-                  placeholder="Label (e.g. QA Team)"
-                />
-                <input
-                  type="text"
-                  value={devCustomCode}
-                  onChange={(e) => setDevCustomCode(e.target.value.toUpperCase())}
-                  placeholder="Custom code (optional, auto-generated if empty)"
-                />
-                <button type="submit" className="admin-btn-approve" disabled={busy}>
-                  Generate Code
-                </button>
-              </form>
-
-              {newlyCreatedCode && (
-                <div className="admin-new-code-banner">
-                  <div>
-                    <small>Copy this developer code now (stored hashed in database):</small>
-                    <code>{newlyCreatedCode}</code>
-                  </div>
-                  <button
-                    type="button"
-                    className="access-copy-btn"
-                    onClick={() => navigator.clipboard?.writeText(newlyCreatedCode)}
-                  >
-                    Copy Code
-                  </button>
-                </div>
-              )}
-            </section>
-
-            <section className="admin-card">
-              <h2>Active & Past Developer Codes</h2>
-              <div className="admin-list">
-                {(overview?.devCodes || []).map((dc) => (
-                  <article key={dc.id} className="admin-row-card">
-                    <div className="admin-row-main">
-                      <div className="admin-row-title">
-                        <strong>{dc.label}</strong>
-                        <code className="admin-utr-code">{dc.codeHint}</code>
-                        <span className={`admin-status-pill ${dc.isActive ? 'status-active' : 'status-rejected'}`}>
-                          {dc.isActive ? 'Active' : 'Disabled'}
-                        </span>
-                      </div>
-                      <div className="admin-row-meta">
-                        <span>Uses: {dc.usesCount}</span>
-                        <span>Last used: {formatDateTime(dc.lastUsedAt)}</span>
-                      </div>
-                    </div>
-                    <div className="admin-row-actions">
-                      <button
-                        type="button"
-                        className={dc.isActive ? 'admin-btn-reject' : 'admin-btn-approve'}
-                        onClick={() => handleToggleDevCode(dc.id, !dc.isActive)}
-                        disabled={busy}
-                      >
-                        {dc.isActive ? 'Disable' : 'Enable'}
-                      </button>
-                    </div>
-                  </article>
-                ))}
-              </div>
             </section>
           </div>
         )}

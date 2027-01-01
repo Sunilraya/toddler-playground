@@ -78,7 +78,7 @@ export default function HomePage({
   sleepyTimerMinutes,
   sleepyRemainingSeconds,
   hasFullAccess,
-  isDev,
+  isLifetime,
   authenticated,
   user,
   latestPayment,
@@ -86,7 +86,7 @@ export default function HomePage({
   onPlayGame,
   onOpenGameSettings,
   onOpenSleepySettings,
-  onOpenAccessModal,
+  onOpenUnlock,
   onOpenAdmin,
 }) {
   return (
@@ -100,8 +100,8 @@ export default function HomePage({
             <h1 className="home-title">Toddler Learning Playground</h1>
             <p className="home-subtitle">
               {hasFullAccess
-                ? isDev
-                  ? 'Developer testing mode active — all 11 games unlocked!'
+                ? isLifetime
+                  ? 'All-Time Lifetime Access active — all 11 games unlocked!'
                   : `All 11 games unlocked (${user?.daysRemaining || 30} days remaining)!`
                 : `3 free games ready to play • Unlock all 11 games for ₹${planPriceInr}/month`}
             </p>
@@ -113,12 +113,12 @@ export default function HomePage({
             <button
               type="button"
               className="home-account-btn unlocked"
-              onClick={() => onOpenAccessModal(isDev ? 'dev' : 'auth', null, false)}
+              onClick={() => onOpenUnlock('upi', null, null, false)}
             >
-              <span aria-hidden="true">{isDev ? '🛠' : '⭐'}</span>
+              <span aria-hidden="true">{isLifetime ? '🌟' : '⭐'}</span>
               <span>
-                {isDev
-                  ? 'Dev Pass Active'
+                {isLifetime
+                  ? 'Lifetime Access'
                   : `All Access (${user?.daysRemaining || 30}d left)`}
               </span>
             </button>
@@ -126,7 +126,7 @@ export default function HomePage({
             <button
               type="button"
               className="home-account-btn pending"
-              onClick={() => onOpenAccessModal('upgrade', null, false)}
+              onClick={() => onOpenUnlock('upi', null, null, false)}
             >
               <span aria-hidden="true">⏳</span>
               <span>Verifying UTR</span>
@@ -135,7 +135,7 @@ export default function HomePage({
             <button
               type="button"
               className="home-unlock-cta-btn"
-              onClick={() => onOpenAccessModal('upgrade', null, false)}
+              onClick={() => onOpenUnlock('upi', null, null, false)}
             >
               <span aria-hidden="true">🔓</span>
               <span>Unlock All • ₹{planPriceInr}/mo</span>
@@ -146,10 +146,10 @@ export default function HomePage({
             <button
               type="button"
               className="home-account-btn"
-              onClick={() => onOpenAccessModal('auth', null, false)}
+              onClick={() => onOpenUnlock('coupon', null, null, false)}
             >
-              <span aria-hidden="true">👤</span>
-              <span>{authenticated ? user?.email?.split('@')[0] || 'Account' : 'Sign In'}</span>
+              <span aria-hidden="true">🎟️</span>
+              <span>{authenticated ? user?.email?.split('@')[0] || 'Coupon' : 'Coupon / Sign In'}</span>
             </button>
           )}
 
@@ -226,7 +226,7 @@ export default function HomePage({
                   onClick={() =>
                     isUnlocked
                       ? onPlayGame(game.id)
-                      : onOpenAccessModal('upgrade', game.title, true)
+                      : onOpenUnlock('upi', game.title, game.id, true)
                   }
                 >
                   {isUnlocked ? (
@@ -257,14 +257,14 @@ export default function HomePage({
       </section>
 
       <footer className="home-footer-bar">
-        <span>3 Free Games • Full Monthly Pass ₹{planPriceInr} / 30 Days via UPI</span>
+        <span>3 Free Games • Full Monthly Pass ₹{planPriceInr} / 30 Days via Company UPI</span>
         <div className="home-footer-links">
           <button
             type="button"
             className="home-footer-link-btn"
-            onClick={() => onOpenAccessModal('dev', null, false)}
+            onClick={() => onOpenUnlock('coupon', null, null, false)}
           >
-            Developer Code
+            Apply Coupon
           </button>
           <span aria-hidden="true">•</span>
           <button type="button" className="home-footer-link-btn" onClick={onOpenAdmin}>

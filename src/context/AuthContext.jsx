@@ -1,22 +1,23 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 
 const DEFAULT_CONFIG = {
-  upiId: 'sunilraya19-1@okicici',
-  upiPayeeName: 'Sunil Raya',
+  upiId: '9027717308@kotak',
+  upiPayeeName: 'Career Sprint Labs IT Solutions Private Limited',
   planPriceInr: 99,
   planDurationDays: 30,
   upiDeepLink:
-    'upi://pay?pa=sunilraya19-1@okicici&pn=Sunil%20Raya&am=99&cu=INR&tn=Kids%20Playground%2030%20Days',
+    'upi://pay?pa=9027717308@kotak&pn=Career%20Sprint%20Labs%20IT%20Solutions%20Private%20Limited&am=99&cu=INR&tn=Kids%20Playground%2030%20Days',
 }
 
 const DEFAULT_AUTH = {
   authenticated: false,
   hasFullAccess: false,
+  isLifetime: false,
   isDev: false,
-  devCodeHint: null,
   user: null,
   latestPayment: null,
   payments: [],
+  redeemedCoupons: [],
 }
 
 const AuthContext = createContext(null)
@@ -48,6 +49,19 @@ async function apiRequest(url, options = {}) {
   return data
 }
 
+function mapPayloadToAuthState(data) {
+  return {
+    authenticated: Boolean(data?.authenticated),
+    hasFullAccess: Boolean(data?.hasFullAccess),
+    isLifetime: Boolean(data?.isLifetime),
+    isDev: Boolean(data?.isDev),
+    user: data?.user || null,
+    latestPayment: data?.latestPayment || null,
+    payments: Array.isArray(data?.payments) ? data.payments : [],
+    redeemedCoupons: Array.isArray(data?.redeemedCoupons) ? data.redeemedCoupons : [],
+  }
+}
+
 export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
   const [config, setConfig] = useState(DEFAULT_CONFIG)
@@ -56,15 +70,7 @@ export function AuthProvider({ children }) {
   const refreshAuth = useCallback(async () => {
     try {
       const me = await apiRequest('/api/me')
-      setAuthState({
-        authenticated: Boolean(me.authenticated),
-        hasFullAccess: Boolean(me.hasFullAccess),
-        isDev: Boolean(me.isDev),
-        devCodeHint: me.devCodeHint || null,
-        user: me.user || null,
-        latestPayment: me.latestPayment || null,
-        payments: Array.isArray(me.payments) ? me.payments : [],
-      })
+      setAuthState(mapPayloadToAuthState(me))
       return me
     } catch {
       return null
@@ -81,15 +87,7 @@ export function AuthProvider({ children }) {
         ])
         if (!active) return
         if (cfg?.upiId) setConfig(cfg)
-        setAuthState({
-          authenticated: Boolean(me.authenticated),
-          hasFullAccess: Boolean(me.hasFullAccess),
-          isDev: Boolean(me.isDev),
-          devCodeHint: me.devCodeHint || null,
-          user: me.user || null,
-          latestPayment: me.latestPayment || null,
-          payments: Array.isArray(me.payments) ? me.payments : [],
-        })
+        setAuthState(mapPayloadToAuthState(me))
       } finally {
         if (active) setLoading(false)
       }
@@ -112,15 +110,7 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     })
-    setAuthState({
-      authenticated: Boolean(data.authenticated),
-      hasFullAccess: Boolean(data.hasFullAccess),
-      isDev: Boolean(data.isDev),
-      devCodeHint: data.devCodeHint || null,
-      user: data.user || null,
-      latestPayment: data.latestPayment || null,
-      payments: Array.isArray(data.payments) ? data.payments : [],
-    })
+    setAuthState(mapPayloadToAuthState(data))
     return data
   }, [])
 
@@ -129,15 +119,7 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify({ email, password, name }),
     })
-    setAuthState({
-      authenticated: Boolean(data.authenticated),
-      hasFullAccess: Boolean(data.hasFullAccess),
-      isDev: Boolean(data.isDev),
-      devCodeHint: data.devCodeHint || null,
-      user: data.user || null,
-      latestPayment: data.latestPayment || null,
-      payments: Array.isArray(data.payments) ? data.payments : [],
-    })
+    setAuthState(mapPayloadToAuthState(data))
     return data
   }, [])
 
@@ -159,20 +141,12 @@ export function AuthProvider({ children }) {
     return data
   }, [])
 
-  const redeemDevCode = useCallback(async (code) => {
-    const data = await apiRequest('/api/auth/redeem-code', {
+  const redeemCoupon = useCallback(async (code) => {
+    const data = await apiRequest('/api/coupons/redeem', {
       method: 'POST',
       body: JSON.stringify({ code }),
     })
-    setAuthState({
-      authenticated: Boolean(data.authenticated),
-      hasFullAccess: Boolean(data.hasFullAccess),
-      isDev: Boolean(data.isDev),
-      devCodeHint: data.devCodeHint || null,
-      user: data.user || null,
-      latestPayment: data.latestPayment || null,
-      payments: Array.isArray(data.payments) ? data.payments : [],
-    })
+    setAuthState(mapPayloadToAuthState(data))
     return data
   }, [])
 
@@ -187,7 +161,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         submitPayment,
-        redeemDevCode,
+        redeemCoupon,
       }}
     >
       {children}
