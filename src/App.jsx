@@ -3,6 +3,7 @@ import { useLocalStorage } from './hooks/useLocalStorage.js'
 import { useFullscreenLock } from './hooks/useFullscreenLock.js'
 import { useAudioEngine } from './hooks/useAudioEngine.js'
 import { useSleepyMoon } from './hooks/useSleepyMoon.js'
+import { useAuth } from './context/AuthContext.jsx'
 import {
   GAMES_REGISTRY,
   GAMES_MAP,
@@ -10,6 +11,8 @@ import {
 } from './data/gamesRegistry.js'
 import { DEFAULT_WORDS } from './data/defaultWords.js'
 import HomePage from './components/HomePage.jsx'
+import AccessModal from './components/AccessModal.jsx'
+import AdminPortal from './components/AdminPortal.jsx'
 import ParticleCanvas from './components/ParticleCanvas.jsx'
 import StartOverlay from './components/StartOverlay.jsx'
 import ParentPanel, { ParentCornerControls } from './components/ParentPanel.jsx'
@@ -74,6 +77,42 @@ export default function App() {
 
   const [activeGameId, setActiveGameId] = useState(null)
   const [settingsModal, setSettingsModal] = useState(null)
+  const [accessModal, setAccessModal] = useState(null)
+  const [isAdminRoute, setIsAdminRoute] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return window.location.pathname === '/admin' || window.location.hash === '#admin'
+  })
+
+  const auth = useAuth()
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const next =
+        window.location.pathname === '/admin' || window.location.hash === '#admin'
+      setIsAdminRoute(next)
+    }
+    window.addEventListener('popstate', syncRoute)
+    window.addEventListener('hashchange', syncRoute)
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+      window.removeEventListener('hashchange', syncRoute)
+    }
+  }, [])
+
+  const openAdminPortal = useCallback(() => {
+    setIsAdminRoute(true)
+    if (typeof window !== 'undefined' && window.location.pathname !== '/admin') {
+      window.history.pushState(null, '', '/admin')
+    }
+  }, [])
+
+  const closeAdminPortal = useCallback(() => {
+    setIsAdminRoute(false)
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', '/')
+    }
+    auth.refreshAuth()
+  }, [auth])
   const [isTouchDevice, setIsTouchDevice] = useState(() => {
     if (typeof window === 'undefined') return false
     return (
@@ -107,6 +146,8 @@ export default function App() {
   }, [storedGameSettings])
 
   const activeGameMeta = activeGameId ? GAMES_MAP[activeGameId] : null
+  const isActiveGameUnlocked = !activeGameMeta || Boolean(activeGameMeta.isFree || auth.hasFullAccess)
+  const isInGame = Boolean(activeGameId) && isActiveGameUnlocked
   const activeGameSettings = activeGameId
     ? gameSettingsMap[activeGameId]
     : { voiceEnabled: true, sfxEnabled: true }
@@ -126,24 +167,42 @@ export default function App() {
       onToggleParentPanel: toggleParentShortcut,
     })
 
-  const isInGame = Boolean(activeGameId)
   const isParentOpen = Boolean(settingsModal)
-  const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen
+  const isAccessOpen = Boolean(accessModal)
+  const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen && !isAccessOpen
 
   const sleepy = useSleepyMoon({
     timerMinutes: sleepyTimerMinutes,
-    isActivePlay: (isActivePlay || !isInGame) && !isParentOpen,
+    isActivePlay: (isActivePlay || !isInGame) && !isParentOpen && !isAccessOpen,
   })
 
   const isModeActive = isActivePlay && !sleepy.isSleepy
 
+  const openAccessModal = useCallback(
+    (initialTab = 'upgrade', targetGameTitle = null, requireParentGate = false, targetGameId = null) => {
+      setAccessModal({
+        initialTab,
+        targetGameTitle,
+        targetGameId,
+        requireParentGate,
+      })
+    },
+    []
+  )
+
   const handlePlayGame = useCallback(
-    async (gameId) => {
+    async (gameId, bypassLockCheck = false) => {
+      const meta = GAMES_MAP[gameId]
+      if (!bypassLockCheck && !meta?.isFree && !auth.hasFullAccess) {
+        openAccessModal('upgrade', meta?.title || 'Premium Game', true, gameId)
+        return
+      }
       setActiveGameId(gameId)
       setSettingsModal(null)
+      setAccessModal(null)
       await enterPlayground()
     },
-    [enterPlayground]
+    [auth.hasFullAccess, enterPlayground, openAccessModal]
   )
 
   const handleGoHome = useCallback(async () => {
@@ -211,6 +270,18 @@ export default function App() {
   const modalGameId = settingsModal?.gameId ?? null
   const modalGameSettings = modalGameId ? gameSettingsMap[modalGameId] : null
 
+  if (isAdminRoute) {
+    return <AdminPortal onBackHome={closeAdminPortal} />
+  }
+
+  const accountSummaryLabel = auth.isDev
+    ? '🛠 Dev Access Active'
+    : auth.hasFullAccess
+      ? `⭐ Pass (${auth.user?.daysRemaining || 30}d left)`
+      : auth.authenticated
+        ? '🔓 Upgrade (₹99/mo)'
+        : '👤 Sign In / Unlock ₹99'
+
   return (
     <div className="app-shell">
       {!isInGame && !sleepy.isSleepy && (
@@ -220,9 +291,19 @@ export default function App() {
           customWordsCount={customWords.length}
           sleepyTimerMinutes={sleepyTimerMinutes}
           sleepyRemainingSeconds={sleepy.remainingSeconds}
+          hasFullAccess={auth.hasFullAccess}
+          isDev={auth.isDev}
+          authenticated={auth.authenticated}
+          user={auth.user}
+          latestPayment={auth.latestPayment}
+          planPriceInr={auth.config.planPriceInr}
           onPlayGame={handlePlayGame}
           onOpenGameSettings={(gameId) => setSettingsModal({ gameId })}
           onOpenSleepySettings={() => setSettingsModal({ gameId: null })}
+          onOpenAccessModal={(tab, title, requireGate) =>
+            openAccessModal(tab, title, requireGate, null)
+          }
+          onOpenAdmin={openAdminPortal}
         />
       )}
 
@@ -407,9 +488,28 @@ export default function App() {
           onGoHome={handleGoHome}
           isFullscreen={isFullscreen}
           onExitFullscreen={exitFullscreen}
+          accountSummary={accountSummaryLabel}
+          onOpenAccessModal={() =>
+            openAccessModal(auth.hasFullAccess ? 'auth' : 'upgrade', null, false, null)
+          }
           onClose={() => setSettingsModal(null)}
         />
       )}
+
+      <AccessModal
+        isOpen={isAccessOpen}
+        initialTab={accessModal?.initialTab || 'upgrade'}
+        targetGameTitle={accessModal?.targetGameTitle || null}
+        requireParentGate={Boolean(accessModal?.requireParentGate)}
+        onClose={() => setAccessModal(null)}
+        onUnlocked={() => {
+          const pendingGameId = accessModal?.targetGameId
+          setAccessModal(null)
+          if (pendingGameId) {
+            handlePlayGame(pendingGameId, true)
+          }
+        }}
+      />
     </div>
   )
 }

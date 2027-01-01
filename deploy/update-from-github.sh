@@ -19,8 +19,20 @@ git reset --hard origin/main
 npm ci
 npm run build
 
+sudo mkdir -p "${REPO_DIR}/server/data"
+sudo chown -R www-data:www-data "${REPO_DIR}/server/data"
+if [ -f "${REPO_DIR}/server/.env" ]; then
+  sudo chgrp www-data "${REPO_DIR}/server/.env" || true
+  sudo chmod 640 "${REPO_DIR}/server/.env" || true
+fi
+
 sudo mkdir -p "${WEB_ROOT}"
 sudo rsync -avz --delete "${REPO_DIR}/dist/" "${WEB_ROOT}/"
 sudo chown -R www-data:www-data "${WEB_ROOT}"
+
+if systemctl list-unit-files | grep -q '^kids-api\.service'; then
+  sudo systemctl restart kids-api
+  echo "Restarted kids-api service"
+fi
 
 echo "Deployed successfully to ${WEB_ROOT}"

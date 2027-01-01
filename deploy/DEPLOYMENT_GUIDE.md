@@ -82,3 +82,67 @@ sudo certbot --nginx -d kids.careersprintlabs.com
 Certbot automatically configures SSL certificates, redirects `http://` -> `https://`, and sets up auto-renewal.
 
 Then open **`https://kids.careersprintlabs.com`** in your browser!
+
+---
+
+## Step 6: Backend API Setup (UPI Paywall, Email Activation & Developer Codes)
+The paywall and admin verification portal use a zero-dependency Node.js 22+ API server (`server/index.js`) with built-in SQLite (`server/data/toddler.db`).
+
+### 6.1 Confirm Node.js 22+ on VPS
+```bash
+node -v
+```
+If Node is below `v22.5` (or not installed at `/usr/bin/node`), install Node 22 via NodeSource:
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+```
+
+### 6.2 Create `server/.env` on the VPS
+```bash
+cd /opt/toddler-playground
+cp server/.env.example server/.env
+```
+Edit `/opt/toddler-playground/server/.env` and set real secrets:
+- Generate `SESSION_SECRET` with: `openssl rand -hex 32`
+- Set a strong `ADMIN_PASSWORD` (used to log in at `https://kids.careersprintlabs.com/admin`)
+- Set your private `DEV_ACCESS_CODE` (for QA/developer testing)
+- Verify `UPI_ID=sunilraya19-1@okicici`, `UPI_PAYEE_NAME=Sunil Raya`, `PLAN_PRICE_INR=99`, `PLAN_DURATION_DAYS=30`
+
+Set secure permissions so `www-data` can read `.env` and write SQLite data:
+```bash
+sudo mkdir -p /opt/toddler-playground/server/data
+sudo chown -R www-data:www-data /opt/toddler-playground/server/data
+sudo chgrp www-data /opt/toddler-playground/server/.env
+sudo chmod 640 /opt/toddler-playground/server/.env
+```
+
+### 6.3 Start the API Service with `systemd`
+```bash
+sudo cp /opt/toddler-playground/deploy/kids-api.service /etc/systemd/system/kids-api.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now kids-api
+sudo systemctl status kids-api
+```
+
+### 6.4 Proxy `/api/` in Nginx (Without Breaking Certbot SSL)
+Open `/etc/nginx/sites-available/kids.careersprintlabs.com` and inside your HTTPS `server { ... }` block (above `location /`), add:
+```nginx
+    location ^~ /api/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
+Then test and reload Nginx:
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Verify the live API & Admin portal:
+- API health: `https://kids.careersprintlabs.com/api/health`
+- Admin Portal: `https://kids.careersprintlabs.com/admin`

@@ -1,6 +1,7 @@
 export const GAMES_REGISTRY = [
   {
     id: 'tap-count',
+    isFree: true,
     title: 'Tap & Count Buddies',
     shortLabel: 'Tap & Count',
     badge: '1–20',
@@ -18,6 +19,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'fill-basket',
+    isFree: false,
     title: 'Feed the Bear',
     shortLabel: 'Feed Bear',
     badge: '1–10',
@@ -36,6 +38,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'how-many',
+    isFree: false,
     title: 'How Many Buddies?',
     shortLabel: 'How Many?',
     badge: '1–10',
@@ -53,6 +56,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'ten-frame',
+    isFree: false,
     title: '10-Frame Counting Tray',
     shortLabel: '10-Frame Tray',
     badge: '5 / 10 / 20',
@@ -70,6 +74,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'abc-explore',
+    isFree: true,
     title: 'Alphabet Explore',
     shortLabel: 'ABC Explore',
     badge: 'A–Z',
@@ -86,6 +91,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'abc-match',
+    isFree: false,
     title: 'Big & Baby Match',
     shortLabel: 'ABC Match',
     badge: 'B ↔ b',
@@ -102,6 +108,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'word-builder',
+    isFree: true,
     title: 'Word Builder',
     shortLabel: 'Word Builder',
     badge: '3–4 Letters',
@@ -120,6 +127,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'world-explorer',
+    isFree: false,
     title: 'Animal & World Sounds',
     shortLabel: 'Sounds & Pics',
     badge: '120+ Real',
@@ -140,6 +148,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'surprise-type',
+    isFree: false,
     title: 'Surprise Box & Rocket',
     shortLabel: 'Surprise Type',
     badge: 'A–Z Keys',
@@ -158,6 +167,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'alpha-train',
+    isFree: false,
     title: 'Alphabet Train',
     shortLabel: 'ABC Train',
     badge: '3–5 Keys',
@@ -177,6 +187,7 @@ export const GAMES_REGISTRY = [
   },
   {
     id: 'bunny-hop',
+    isFree: false,
     title: 'Bunny Hop Bridge',
     shortLabel: 'Bunny Hop',
     badge: 'Hop A–Z',

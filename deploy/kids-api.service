@@ -1,0 +1,20 @@
+[Unit]
+Description=Toddler Learning Playground API (Node SQLite)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/toddler-playground
+ExecStart=/usr/bin/node /opt/toddler-playground/server/index.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+# Ensure SQLite WAL files and .env are readable/writable cleanly
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

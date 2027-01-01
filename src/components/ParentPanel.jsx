@@ -306,6 +306,8 @@ export default function ParentPanel({
   onGoHome,
   isFullscreen,
   onExitFullscreen,
+  accountSummary,
+  onOpenAccessModal,
   onClose,
 }) {
   const gameMeta = targetGameId ? GAMES_MAP[targetGameId] : null
@@ -957,6 +959,18 @@ export default function ParentPanel({
           {/* Footer Utilities */}
           <div className="parent-footer-actions">
             <div className="parent-pill-row">
+              {onOpenAccessModal && (
+                <button
+                  type="button"
+                  className="parent-pill-btn"
+                  onClick={() => {
+                    onClose()
+                    onOpenAccessModal()
+                  }}
+                >
+                  {accountSummary || '🔐 Account & Pass'}
+                </button>
+              )}
               {gameMeta && (
                 <button
                   type="button"

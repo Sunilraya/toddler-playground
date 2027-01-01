@@ -77,9 +77,17 @@ export default function HomePage({
   customWordsCount,
   sleepyTimerMinutes,
   sleepyRemainingSeconds,
+  hasFullAccess,
+  isDev,
+  authenticated,
+  user,
+  latestPayment,
+  planPriceInr = 99,
   onPlayGame,
   onOpenGameSettings,
   onOpenSleepySettings,
+  onOpenAccessModal,
+  onOpenAdmin,
 }) {
   return (
     <div className="home-page">
@@ -91,34 +99,85 @@ export default function HomePage({
           <div>
             <h1 className="home-title">Toddler Learning Playground</h1>
             <p className="home-subtitle">
-              Pick a game for fullscreen play — each keeps its own settings!
+              {hasFullAccess
+                ? isDev
+                  ? 'Developer testing mode active — all 11 games unlocked!'
+                  : `All 11 games unlocked (${user?.daysRemaining || 30} days remaining)!`
+                : `3 free games ready to play • Unlock all 11 games for ₹${planPriceInr}/month`}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="home-sleepy-btn"
-          onClick={onOpenSleepySettings}
-        >
-          <span aria-hidden="true">🌙</span>
-          <span>
-            {sleepyTimerMinutes > 0
-              ? `Sleepy Moon: ${Math.ceil(sleepyRemainingSeconds / 60)}m`
-              : 'Sleepy Moon: Off'}
-          </span>
-        </button>
+        <div className="home-header-controls">
+          {hasFullAccess ? (
+            <button
+              type="button"
+              className="home-account-btn unlocked"
+              onClick={() => onOpenAccessModal(isDev ? 'dev' : 'auth', null, false)}
+            >
+              <span aria-hidden="true">{isDev ? '🛠' : '⭐'}</span>
+              <span>
+                {isDev
+                  ? 'Dev Pass Active'
+                  : `All Access (${user?.daysRemaining || 30}d left)`}
+              </span>
+            </button>
+          ) : latestPayment?.status === 'pending' ? (
+            <button
+              type="button"
+              className="home-account-btn pending"
+              onClick={() => onOpenAccessModal('upgrade', null, false)}
+            >
+              <span aria-hidden="true">⏳</span>
+              <span>Verifying UTR</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="home-unlock-cta-btn"
+              onClick={() => onOpenAccessModal('upgrade', null, false)}
+            >
+              <span aria-hidden="true">🔓</span>
+              <span>Unlock All • ₹{planPriceInr}/mo</span>
+            </button>
+          )}
+
+          {!hasFullAccess && (
+            <button
+              type="button"
+              className="home-account-btn"
+              onClick={() => onOpenAccessModal('auth', null, false)}
+            >
+              <span aria-hidden="true">👤</span>
+              <span>{authenticated ? user?.email?.split('@')[0] || 'Account' : 'Sign In'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="home-sleepy-btn"
+            onClick={onOpenSleepySettings}
+          >
+            <span aria-hidden="true">🌙</span>
+            <span>
+              {sleepyTimerMinutes > 0
+                ? `Sleepy: ${Math.ceil(sleepyRemainingSeconds / 60)}m`
+                : 'Sleepy: Off'}
+            </span>
+          </button>
+        </div>
       </header>
 
       <section className="home-games-grid" aria-label="Available Learning Games">
         {games.map((game) => {
           const settings = gameSettingsMap[game.id] || game.defaultSettings
           const summaryPills = summarizeGameSettings(game, settings, customWordsCount)
+          const isUnlocked = Boolean(game.isFree || hasFullAccess)
 
           return (
             <article
               key={game.id}
-              className="home-game-card"
+              className={`home-game-card ${isUnlocked ? '' : 'is-locked'}`}
               style={{
                 '--game-accent': game.accentColor,
                 '--game-bg': game.cardBg,
@@ -137,7 +196,14 @@ export default function HomePage({
                     <SvgBuddy name={game.buddyKey} size="100%" />
                   )}
                 </div>
-                <span className="home-card-badge">{game.badge}</span>
+                <div className="home-card-badges">
+                  {!hasFullAccess && (
+                    <span className={`home-access-badge ${game.isFree ? 'free' : 'pro'}`}>
+                      {game.isFree ? 'FREE' : `🔒 ₹${planPriceInr}`}
+                    </span>
+                  )}
+                  <span className="home-card-badge">{game.badge}</span>
+                </div>
               </div>
 
               <div className="home-card-body">
@@ -156,11 +222,24 @@ export default function HomePage({
               <div className="home-card-actions">
                 <button
                   type="button"
-                  className="home-play-btn"
-                  onClick={() => onPlayGame(game.id)}
+                  className={`home-play-btn ${isUnlocked ? '' : 'locked'}`}
+                  onClick={() =>
+                    isUnlocked
+                      ? onPlayGame(game.id)
+                      : onOpenAccessModal('upgrade', game.title, true)
+                  }
                 >
-                  <span>Play</span>
-                  <span aria-hidden="true">▶</span>
+                  {isUnlocked ? (
+                    <>
+                      <span>Play</span>
+                      <span aria-hidden="true">▶</span>
+                    </>
+                  ) : (
+                    <>
+                      <span aria-hidden="true">🔒</span>
+                      <span>Unlock</span>
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -176,6 +255,23 @@ export default function HomePage({
           )
         })}
       </section>
+
+      <footer className="home-footer-bar">
+        <span>3 Free Games • Full Monthly Pass ₹{planPriceInr} / 30 Days via UPI</span>
+        <div className="home-footer-links">
+          <button
+            type="button"
+            className="home-footer-link-btn"
+            onClick={() => onOpenAccessModal('dev', null, false)}
+          >
+            Developer Code
+          </button>
+          <span aria-hidden="true">•</span>
+          <button type="button" className="home-footer-link-btn" onClick={onOpenAdmin}>
+            Admin Portal
+          </button>
+        </div>
+      </footer>
     </div>
   )
 }
