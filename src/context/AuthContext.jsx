@@ -23,14 +23,19 @@ const DEFAULT_AUTH = {
 const AuthContext = createContext(null)
 
 async function apiRequest(url, options = {}) {
-  const res = await fetch(url, {
-    credentials: 'include',
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(options.headers || {}),
-    },
-    ...options,
-  })
+  let res
+  try {
+    res = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+      ...options,
+    })
+  } catch {
+    throw new Error('Network error — please check your internet connection and try again.')
+  }
   const contentType = res.headers.get('content-type') || ''
   let data = null
   try {

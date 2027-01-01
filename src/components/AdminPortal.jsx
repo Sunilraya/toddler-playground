@@ -1,14 +1,19 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 
 async function adminFetch(url, options = {}) {
-  const res = await fetch(url, {
-    credentials: 'include',
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(options.headers || {}),
-    },
-    ...options,
-  })
+  let res
+  try {
+    res = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+      ...options,
+    })
+  } catch {
+    throw new Error('Network error — please check your internet connection and try again.')
+  }
   const contentType = res.headers.get('content-type') || ''
   let data = null
   try {
@@ -52,6 +57,8 @@ export default function AdminPortal({ onBackHome }) {
   const [isAdmin, setIsAdmin] = useState(false)
   const [configured, setConfigured] = useState(true)
   const [adminPassword, setAdminPassword] = useState('')
+  const [showAdminPassword, setShowAdminPassword] = useState(false)
+  const [copiedCode, setCopiedCode] = useState('')
 
   const [tab, setTab] = useState('payments') // payments | coupons | users | audit
   const [paymentFilter, setPaymentFilter] = useState('pending') // pending | all
@@ -81,6 +88,7 @@ export default function AdminPortal({ onBackHome }) {
   }, [])
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' })
     let active = true
     ;(async () => {
       try {
@@ -325,6 +333,16 @@ export default function AdminPortal({ onBackHome }) {
     }
   }
 
+  const copyCouponCode = async (code) => {
+    try {
+      await navigator.clipboard?.writeText(code)
+      setCopiedCode(code)
+      setTimeout(() => setCopiedCode((prev) => (prev === code ? '' : prev)), 2000)
+    } catch {
+      setNoticeMsg(`Copy manually: ${code}`)
+    }
+  }
+
   const filteredPayments = useMemo(() => {
     const list = overview?.payments || []
     if (paymentFilter === 'pending') {
@@ -371,14 +389,24 @@ export default function AdminPortal({ onBackHome }) {
           <form className="access-form" onSubmit={handleAdminLogin}>
             <label className="access-field">
               <span>Admin Password</span>
-              <input
-                type="password"
-                required
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Enter admin password"
-                autoComplete="current-password"
-              />
+              <div className="password-input-wrap">
+                <input
+                  type={showAdminPassword ? 'text' : 'password'}
+                  required
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Enter admin password"
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowAdminPassword((v) => !v)}
+                  aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showAdminPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </label>
             <button type="submit" className="access-submit-btn" disabled={busy || !configured}>
               {busy ? 'Signing In...' : 'Sign In to Admin Portal'}
@@ -603,9 +631,9 @@ export default function AdminPortal({ onBackHome }) {
                   <button
                     type="button"
                     className="access-copy-btn"
-                    onClick={() => navigator.clipboard?.writeText(newlyCreatedCoupon.code)}
+                    onClick={() => copyCouponCode(newlyCreatedCoupon.code)}
                   >
-                    Copy Coupon
+                    {copiedCode === newlyCreatedCoupon.code ? 'Copied ✓' : 'Copy Coupon'}
                   </button>
                 </div>
               )}
@@ -655,9 +683,9 @@ export default function AdminPortal({ onBackHome }) {
                         <button
                           type="button"
                           className="access-copy-btn"
-                          onClick={() => navigator.clipboard?.writeText(c.code)}
+                          onClick={() => copyCouponCode(c.code)}
                         >
-                          Copy
+                          {copiedCode === c.code ? 'Copied ✓' : 'Copy'}
                         </button>
                         <button
                           type="button"

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
+import kotakQrImg from '../assets/kotak-upi-qr.png'
 
 function formatDate(iso) {
   if (!iso) return ''
@@ -28,6 +29,7 @@ export default function UnlockPage({
     isDev,
     user,
     latestPayment,
+    payments,
     redeemedCoupons,
     refreshAuth,
     login,
@@ -50,9 +52,14 @@ export default function UnlockPage({
   const [couponInput, setCouponInput] = useState('')
 
   const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
   const [copiedUpi, setCopiedUpi] = useState(false)
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
 
   useEffect(() => {
     setMethod(initialMethod)
@@ -377,15 +384,25 @@ export default function UnlockPage({
                     </label>
                     <label className="access-field">
                       <span>Password (min 6 chars) *</span>
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter password"
-                        autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                      />
+                      <div className="password-input-wrap">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Enter password"
+                          autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                        />
+                        <button
+                          type="button"
+                          className="password-toggle-btn"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showPassword ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
                     </label>
                     <div className="unlock-form-submit-cell">
                       <button type="submit" className="access-submit-btn" disabled={busy}>
@@ -461,7 +478,7 @@ export default function UnlockPage({
                         ₹{config.planPriceInr} <span>/ {config.planDurationDays} days</span>
                       </div>
                       <img
-                        src="/images/upi-qr.png"
+                        src={kotakQrImg}
                         alt={`Company UPI QR for ${config.upiPayeeName}`}
                         className="unlock-qr-img"
                       />
@@ -552,6 +569,9 @@ export default function UnlockPage({
                               onChange={(e) => setUtr(e.target.value)}
                               placeholder="e.g. 412345678901"
                             />
+                            <small className="unlock-field-hint">
+                              Find it in GPay / PhonePe / Paytm under Payment Details (&quot;UPI Transaction ID&quot; or &quot;UTR&quot;).
+                            </small>
                           </label>
                           <label className="access-field">
                             <span>Payer Name in UPI App (optional)</span>
@@ -621,6 +641,33 @@ export default function UnlockPage({
               )}
             </section>
           </div>
+        )}
+
+        {authenticated && payments.length > 0 && (
+          <section className="unlock-card">
+            <div className="unlock-card-header">
+              <span className="unlock-step-badge small">📜</span>
+              <div>
+                <h2>Recent UPI Verification History</h2>
+                <p>Track all submitted UTRs and approvals on {user?.email}.</p>
+              </div>
+            </div>
+            <div className="unlock-history-list">
+              {payments.map((p) => (
+                <div key={p.id} className="unlock-history-row">
+                  <div>
+                    <code className="admin-utr-code">{p.utr}</code>
+                    <span className="unlock-history-amount">₹{p.amountInr}</span>
+                    {p.adminNote && <div className="unlock-field-hint">{p.adminNote}</div>}
+                  </div>
+                  <div className="unlock-history-right">
+                    <span className={`admin-status-pill status-${p.status}`}>{p.status}</span>
+                    <small>{formatDate(p.createdAt)}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
     </div>

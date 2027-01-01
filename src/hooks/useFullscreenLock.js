@@ -47,7 +47,12 @@ function isParentOrOverlayTarget(target) {
  * Manages the Start/Resume fullscreen lock, Esc pause overlay,
  * and toddler-proof keyboard/mouse input hardening.
  */
-export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
+export function useFullscreenLock({
+  onResumeAudio,
+  onToggleParentPanel,
+  isLockEnabled = false,
+  allowParentShortcut = true,
+}) {
   const [hasStarted, setHasStarted] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -117,22 +122,33 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
 
   useEffect(() => {
     const handleContextMenu = (e) => {
-      if (!isEditableElement(e.target)) {
+      if (isLockEnabled && !isEditableElement(e.target)) {
         e.preventDefault()
       }
     }
 
     const handleDragStart = (e) => {
-      e.preventDefault()
+      if (isLockEnabled) {
+        e.preventDefault()
+      }
     }
 
     const handleKeyDown = (e) => {
-      // Parent Corner shortcut: Ctrl + Shift + P
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
+      // Parent Corner shortcut: Ctrl + Shift + P (when inside playground shell)
+      if (
+        allowParentShortcut &&
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'p'
+      ) {
         e.preventDefault()
         if (onToggleParentPanel) {
           onToggleParentPanel()
         }
+        return
+      }
+
+      if (!isLockEnabled) {
         return
       }
 
@@ -164,7 +180,7 @@ export function useFullscreenLock({ onResumeAudio, onToggleParentPanel }) {
       window.removeEventListener('dragstart', handleDragStart)
       window.removeEventListener('keydown', handleKeyDown, { capture: true })
     }
-  }, [onToggleParentPanel])
+  }, [onToggleParentPanel, isLockEnabled, allowParentShortcut])
 
   return {
     hasStarted,

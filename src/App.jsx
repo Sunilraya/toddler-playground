@@ -187,15 +187,19 @@ export default function App() {
     setSettingsModal((prev) => (prev ? null : { gameId: activeGameId }))
   }, [activeGameId])
 
+  const isParentOpen = Boolean(settingsModal)
+  const isGateOpen = Boolean(pendingGate)
+  const isSubpage = isAdminRoute || isUnlockRoute
+  const isGameInputLock = isInGame && !isParentOpen && !isGateOpen && !isSubpage
+
   const { hasStarted, isPaused, isFullscreen, enterPlayground, exitFullscreen, resetSession } =
     useFullscreenLock({
       onResumeAudio: audio.resumeAudio,
       onToggleParentPanel: toggleParentShortcut,
+      isLockEnabled: isGameInputLock,
+      allowParentShortcut: !isSubpage,
     })
 
-  const isParentOpen = Boolean(settingsModal)
-  const isGateOpen = Boolean(pendingGate)
-  const isSubpage = isAdminRoute || isUnlockRoute
   const isActivePlay = isInGame && hasStarted && !isPaused && !isParentOpen && !isGateOpen && !isSubpage
 
   const sleepy = useSleepyMoon({
