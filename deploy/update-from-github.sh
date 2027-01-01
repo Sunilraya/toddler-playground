@@ -28,7 +28,8 @@ fi
 
 sudo mkdir -p "${WEB_ROOT}"
 sudo rsync -avz --delete "${REPO_DIR}/dist/" "${WEB_ROOT}/"
-sudo chown -R www-data:www-data "${WEB_ROOT}"
+sudo chown -R "${USER}:www-data" "${WEB_ROOT}"
+sudo chmod -R u+rwX,go+rX "${WEB_ROOT}"
 
 if systemctl list-unit-files | grep -q '^kids-api\.service'; then
   sudo systemctl restart kids-api

@@ -26,7 +26,7 @@ jobs:
       - name: Build static bundle
         run: npm run build
 
-      - name: Deploy dist/ to Hostinger VPS via rsync
+      - name: Deploy dist/ and sync backend repo on Hostinger VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -45,9 +45,24 @@ jobs:
           printf '%s\n' "${VPS_SSH_KEY}" > "${KEY_FILE}"
           chmod 600 "${KEY_FILE}"
 
-          ssh -i "${KEY_FILE}" -p "${SSH_PORT}" -o StrictHostKeyChecking=accept-new "${VPS_USER}@${VPS_HOST}" \
-            "mkdir -p /var/www/kids.careersprintlabs.com"
+          SSH_OPTS="-i ${KEY_FILE} -p ${SSH_PORT} -o StrictHostKeyChecking=accept-new"
+
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" "mkdir -p /var/www/kids.careersprintlabs.com"
 
           rsync -avz --delete --chmod=D755,F644 \
-            -e "ssh -i ${KEY_FILE} -p ${SSH_PORT} -o StrictHostKeyChecking=accept-new" \
+            -e "ssh ${SSH_OPTS}" \
             dist/ "${VPS_USER}@${VPS_HOST}:/var/www/kids.careersprintlabs.com/"
+
+          ssh ${SSH_OPTS} "${VPS_USER}@${VPS_HOST}" 'bash -s' <<'EOF'
+            set -e
+            if [ -d /opt/toddler-playground/.git ]; then
+              cd /opt/toddler-playground
+              git fetch origin main
+              git reset --hard origin/main
+              if sudo -n systemctl restart kids-api 2>/dev/null; then
+                echo "Restarted kids-api service cleanly."
+              else
+                echo "Note: Synced repo at /opt/toddler-playground. Run 'sudo systemctl restart kids-api' on VPS if backend changed."
+              fi
+            fi
+          EOF
